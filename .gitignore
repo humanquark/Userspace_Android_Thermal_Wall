@@ -31,6 +31,8 @@ update.info
 update.zip
 update.zip.part
 update.zip.url
+cool.cache
+trip.cache
 *.tmp
 # build output
 *.zip

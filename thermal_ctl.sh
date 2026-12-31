@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.6.1-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.6.2-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
 #   set-interval <ms> | set-pid <target|knee|kp|ki|kd|floor|strength|time> <value>
@@ -57,18 +57,20 @@ UPDATE_ZIP_URL="${UPDATE_ZIP}.url"
 UPDATE_REPO="humanquark/Userspace_Android_Thermal_Wall"
 UPDATE_API="https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=20"
 UPDATE_DEST_DIR="/sdcard/Download"
+COOL_CACHE="$DIR/cool.cache"
+TRIP_CACHE="$DIR/trip.cache"
 
 . "$DIR/thermal_lib.sh"
 
 MIN_WALL=70
 MAX_WALL=105
-DEFAULT_MARGIN_C=6
+DEFAULT_MARGIN_C=1
 DEFAULT_KNEE_MARGIN_C=6
 DEFAULT_STRENGTH=35
 DEFAULT_TIME_MS=250
-DEFAULT_KP=90
-DEFAULT_KI=30
-DEFAULT_KD=40
+DEFAULT_KP=180
+DEFAULT_KI=25
+DEFAULT_KD=150
 DEFAULT_FLOOR=700
 DEFAULT_INTERVAL_MS=1000
 MIN_INTERVAL_MS=50
@@ -318,7 +320,7 @@ update_net_download() {
 }
 
 # 语义化版本比较：输出 1（a>b）/0（相等）/-1（a<b）。
-# 支持 0.6.1-alpha、0.6.1-alpha.2、0.6.0 这类形式。
+# 支持 0.6.2-alpha、0.6.2-alpha.2、0.6.0 这类形式。
 update_ver_cmp() {
     local a=$1 b=$2 ar="" br="" a1 a2 a3 b1 b2 b3 ak=9 an=0 ad=0 bk=9 bn=0 bd=0
     case "$a" in v*|V*) a=${a#?} ;; esac
@@ -911,10 +913,73 @@ collect_compat_diag() {
     fi
 }
 
+# 轻量命令：WebUI 轮询 test-status/update-status 时不加载完整配置与硬件发现，
+# 显著减少每次轮询的 shell 启动、sysfs 读取和 getprop 开销。
+case "$1" in
+update-status)
+    version
+    update_status
+    exit 0
+    ;;
+update-check)
+    version
+    update_check
+    exit 0
+    ;;
+update-download)
+    version
+    update_download
+    exit 0
+    ;;
+test-status)
+    _fast_test_alive=0
+    if [ -f "$TEST_PID" ]; then
+        _ftp=""
+        IFS= read -r _ftp < "$TEST_PID" 2>/dev/null
+        case "$_ftp" in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$_ftp" 2>/dev/null && grep -aq -- "thermal_test.sh" "/proc/$_ftp/cmdline" 2>/dev/null; then
+                    _fast_test_alive=1
+                fi
+                ;;
+        esac
+    fi
+    if [ -s "$TEST_RESULT" ]; then
+        cat "$TEST_RESULT" 2>/dev/null
+    elif [ "$_fast_test_alive" = 1 ]; then
+        if [ -s "$TEST_STATUS" ]; then
+            cat "$TEST_STATUS" 2>/dev/null
+        else
+            echo '{"running":true,"phase":"starting"}'
+        fi
+    elif [ -f "$TEST_STATUS" ]; then
+        echo '{"running":false,"verdict":"error","reason":"测试进程异常退出","advice":"请重新测试；把 test.log 发给开发者。"}'
+    else
+        echo '{"running":false,"verdict":"none"}'
+    fi
+    exit 0
+    ;;
+esac
+
 read_runtime_attrs
 read_preflight
 refresh_watchdog_state
-scan_external_thermal
+# status 每 3 秒轮询一次，外部进程扫描对界面不是必需；只在诊断/组件命令执行。
+case "$1" in
+    status|set|set-*|reset-*|test-*|update-*) ;;
+    *) scan_external_thermal ;;
+esac
+
+# status 轮询热路径：冷却与内核 trip 很少变化，缓存 30 秒，
+# 避免每次 WebUI 刷新都遍历 500+ 个 cooling_device 和全部 CPU 温区 trip。
+cache_fresh() {
+    local _f=$1 _now=$2 _ts=""
+    [ -f "$_f" ] || return 1
+    IFS=' ' read -r _ts _ < "$_f" 2>/dev/null
+    is_uint "$_ts" || return 1
+    [ $(( _now - _ts )) -ge 0 ] && [ $(( _now - _ts )) -lt 30 ]
+}
 
 read_algo() {
     local a=""
@@ -1022,11 +1087,13 @@ kernel_trip=0
 KERNEL_TRIP_KIND="none"
 KERNEL_TRIP_ZONE=""
 KERNEL_TRIP_INDEX=""
-if tw_read_kernel_trip_c 2>/dev/null; then
-    kernel_trip=$OUT_TRIP_C
-    KERNEL_TRIP_KIND=$OUT_TRIP_KIND
-    KERNEL_TRIP_ZONE=$OUT_TRIP_ZONE
-    KERNEL_TRIP_INDEX=$OUT_TRIP_INDEX
+if [ "$1" != "status" ]; then
+    if tw_read_kernel_trip_c 2>/dev/null; then
+        kernel_trip=$OUT_TRIP_C
+        KERNEL_TRIP_KIND=$OUT_TRIP_KIND
+        KERNEL_TRIP_ZONE=$OUT_TRIP_ZONE
+        KERNEL_TRIP_INDEX=$OUT_TRIP_INDEX
+    fi
 fi
 
 case "$1" in
@@ -1093,17 +1160,32 @@ status)
     pid_alive "$OUT_PID" "thermal_watchdog.sh" && wd=1
     refresh_watchdog_state
 
-    cool=0
-    cooling_limited && cool=1
-    kernel_trip=0
-    KERNEL_TRIP_KIND="none"
-    KERNEL_TRIP_ZONE=""
-    KERNEL_TRIP_INDEX=""
-    if tw_read_kernel_trip_c 2>/dev/null; then
-        kernel_trip=$OUT_TRIP_C
-        KERNEL_TRIP_KIND=$OUT_TRIP_KIND
-        KERNEL_TRIP_ZONE=$OUT_TRIP_ZONE
-        KERNEL_TRIP_INDEX=$OUT_TRIP_INDEX
+    if cache_fresh "$COOL_CACHE" "$now"; then
+        IFS=' ' read -r _ct cool _ < "$COOL_CACHE" 2>/dev/null
+        is_uint "$cool" || cool=0
+    else
+        cool=0
+        cooling_limited && cool=1
+        printf '%s %s\n' "$now" "$cool" > "$COOL_CACHE.tmp" 2>/dev/null && \
+            mv -f "$COOL_CACHE.tmp" "$COOL_CACHE" 2>/dev/null
+    fi
+    if cache_fresh "$TRIP_CACHE" "$now"; then
+        IFS=' ' read -r _ct kernel_trip KERNEL_TRIP_KIND KERNEL_TRIP_ZONE KERNEL_TRIP_INDEX < "$TRIP_CACHE" 2>/dev/null
+        is_uint "$kernel_trip" || kernel_trip=0
+        [ -n "$KERNEL_TRIP_KIND" ] || KERNEL_TRIP_KIND=none
+    else
+        kernel_trip=0
+        KERNEL_TRIP_KIND="none"
+        KERNEL_TRIP_ZONE=""
+        KERNEL_TRIP_INDEX=""
+        if tw_read_kernel_trip_c 2>/dev/null; then
+            kernel_trip=$OUT_TRIP_C
+            KERNEL_TRIP_KIND=$OUT_TRIP_KIND
+            KERNEL_TRIP_ZONE=$OUT_TRIP_ZONE
+            KERNEL_TRIP_INDEX=$OUT_TRIP_INDEX
+        fi
+        printf '%s %s %s %s %s\n' "$now" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" > "$TRIP_CACHE.tmp" 2>/dev/null && \
+            mv -f "$TRIP_CACHE.tmp" "$TRIP_CACHE" 2>/dev/null
     fi
 
     cjson=""

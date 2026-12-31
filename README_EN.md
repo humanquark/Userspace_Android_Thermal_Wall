@@ -16,7 +16,7 @@ License: GPL-3.0 (see `LICENSE`)
 ## Features
 
 - Discovers 1–4 `cpufreq` clusters and CPU thermal zones. Supports OnePlus/OPPO/realme Snapdragon platforms and Redmi Note 12 Turbo.
-- PID + AIMD by default: `hard wall - 6°C` is the target and a further `6°C` below is the full-frequency threshold. A `legacy` linear controller and 0.5°C hysteresis are available.
+- PI control by default: the target sits 1°C below the wall and the hard-wall guard cuts output quickly by the over-temperature amount. A `legacy` linear controller remains available.
 - The top status badge turns this module's wall on or off. Disabling releases the module's max requests; system thermal protection remains active.
 - High-performance mode raises only this module's requests while the wall remains active. Sampling speeds up to 100ms near the wall.
 - The fixed 15-second burn-in can be stopped while retaining samples; the chart shows temperature, frequency, wall, kernel trip, and predicted output.
@@ -28,8 +28,8 @@ License: GPL-3.0 (see `LICENSE`)
 
 - Reads CPU junction zones only; battery, shell, and GPU temperatures are ignored.
 - PID baseline requests full frequency below the full-frequency threshold, falls from 100% to the configurable target baseline (default 70%), then to 0% at the hard wall, with a 7/8 rollback of positive integral. Both spacing values are configurable.
-- P/D/I use a 0–1000 millipercent scale, integral is limited to `[-300, 400]`, and defaults are 90/30/40.
-- Throttling strength defaults to 35 and ramp time to 250ms; each cluster maps to `[min, max/ceiling]` and aligns to its frequency table.
+- P/D/I use a 0–1000 millipercent scale with conditional anti-windup integration; defaults are 180/25/150.
+- Throttling strength defaults to 35 and ramp time to 250ms; strength scales P/D gains and each cluster maps to `[min, max/ceiling]`.
 - If `scaling_max_freq` becomes read-only, it retries once after a temporary `chmod 644`; normal writes do not repeatedly change permissions.
 - System `cpufreq` cooling, `msm_performance`, and `cpu-cluster` requests are independent and the kernel applies the strictest request. The module does not overwrite them; its request resumes after the system releases its limit.
 
@@ -48,7 +48,7 @@ License: GPL-3.0 (see `LICENSE`)
 - Fine tuning exposes target and full-frequency temperatures plus restore defaults. Advanced settings adjust P/I/D, target baseline, throttling strength, and ramp time.
 - Burn-in supports start/stop, 15-second results, and a copyable report. The chart follows wall, target, gains, strength, and timing.
 - CPU zones, thermal components/parameters, and diagnostic data expand on demand. Diagnostics include preflight, state, CPU trips, cooling, cpufreq, properties, load, and recent daemon logs.
-- Diagnostic headings follow the detected device family. Light/dark theme is in the top right.
+- Diagnostic headings follow the detected device family. Light/dark theme is in the top right; the page refreshes state every 5 seconds to reduce polling overhead.
 - The Update card checks the latest GitHub Release and can download the module zip to `/sdcard/Download`; install it from the KernelSU/SukiSU modules page and reboot.
 
 ## System limits and conflicts

@@ -532,18 +532,18 @@
         <div class="adv-param">
           <div class="adv-head">
             <div class="card-title" style="font-size:13.5px">PID 目标温度</div>
-            <div class="adv-val"><span id="targetVal">89</span>℃</div>
+            <div class="adv-val"><span id="targetVal">94</span>℃</div>
           </div>
-          <input type="range" id="targetSlider" min="85" max="94" step="1" value="89" aria-label="PID 目标温度">
-          <div class="range-scale" id="targetScale"><span>墙下 10℃</span><span>默认 墙下 6℃</span></div>
+          <input type="range" id="targetSlider" min="85" max="94" step="1" value="94" aria-label="PID 目标温度">
+          <div class="range-scale" id="targetScale"><span>墙下 10℃</span><span>默认 墙下 1℃</span></div>
           <div class="adv-note">PID 把温度拉向这里；温度高于目标后开始明显降频。</div>
         </div>
         <div class="adv-param">
           <div class="adv-head">
             <div class="card-title" style="font-size:13.5px">满频温度</div>
-            <div class="adv-val"><span id="kneeVal">83</span>℃</div>
+            <div class="adv-val"><span id="kneeVal">88</span>℃</div>
           </div>
-          <input type="range" id="kneeSlider" min="69" max="88" step="1" value="83" aria-label="满频温度">
+          <input type="range" id="kneeSlider" min="74" max="93" step="1" value="88" aria-label="满频温度">
           <div class="range-scale" id="kneeScale"><span>目标下 20℃</span><span>默认 目标下 6℃</span></div>
           <div class="adv-note">低于该温度请求满频；它与目标温度的间隔决定降频开始前的平缓区。</div>
         </div>
@@ -599,30 +599,30 @@
       <div class="adv-param">
         <div class="adv-head">
           <div class="card-title" style="font-size:13.5px">P 增益</div>
-          <div class="adv-val"><span id="kpVal">90</span></div>
+          <div class="adv-val"><span id="kpVal">180</span></div>
         </div>
-        <input type="range" id="kpSlider" min="0" max="300" step="5" value="90" aria-label="P 增益">
-        <div class="range-scale"><span>0</span><span>默认 90</span><span>300</span></div>
+        <input type="range" id="kpSlider" min="0" max="300" step="5" value="180" aria-label="P 增益">
+        <div class="range-scale"><span>0</span><span>默认 180</span><span>300</span></div>
         <div class="adv-note">比例增益：偏离目标越多，频率响应越强；过大会来回抖动。</div>
       </div>
 
       <div class="adv-param">
         <div class="adv-head">
           <div class="card-title" style="font-size:13.5px">I 增益</div>
-          <div class="adv-val"><span id="kiVal">30</span></div>
+          <div class="adv-val"><span id="kiVal">25</span></div>
         </div>
-        <input type="range" id="kiSlider" min="0" max="200" step="5" value="30" aria-label="I 增益">
-        <div class="range-scale"><span>0</span><span>默认 30</span><span>200</span></div>
+        <input type="range" id="kiSlider" min="0" max="200" step="5" value="25" aria-label="I 增益">
+        <div class="range-scale"><span>0</span><span>默认 25</span><span>200</span></div>
         <div class="adv-note">积分增益：消除长期温度偏差；过大容易在目标附近振荡。</div>
       </div>
 
       <div class="adv-param">
         <div class="adv-head">
           <div class="card-title" style="font-size:13.5px">D 增益</div>
-          <div class="adv-val"><span id="kdVal">40</span></div>
+          <div class="adv-val"><span id="kdVal">150</span></div>
         </div>
-        <input type="range" id="kdSlider" min="0" max="200" step="5" value="40" aria-label="D 增益">
-        <div class="range-scale"><span>0</span><span>默认 40</span><span>200</span></div>
+        <input type="range" id="kdSlider" min="0" max="200" step="5" value="150" aria-label="D 增益">
+        <div class="range-scale"><span>0</span><span>默认 150</span><span>200</span></div>
         <div class="adv-note">微分增益：按升温速度提前降频；过大对温度噪声更敏感。</div>
       </div>
 
@@ -926,21 +926,21 @@
   var applying = false;
   var lastAppliedWall = null;
   var algo = 'pid';
-  var DEFAULT_MARGIN = 6;
+  var DEFAULT_MARGIN = 1;
   var DEFAULT_KNEE_MARGIN = 6;
   var margin = DEFAULT_MARGIN;
   var kneeMargin = DEFAULT_KNEE_MARGIN;
-  var targetC = 89;
-  var kneeC = 83;
+  var targetC = 94;
+  var kneeC = 88;
   var intervalMs = 1000;
   var strength = 35;
   var timeMs = 250;
-  var kp = 90;
-  var ki = 30;
-  var kd = 40;
+  var kp = 180;
+  var ki = 25;
+  var kd = 150;
   var floor = 700;
   var savedInterval = 1000;
-  var savedPid = {margin:6, kneeMargin:6, target:89, knee:83, kp:90, ki:30, kd:40, floor:700, strength:35, time:250};
+  var savedPid = {margin:1, kneeMargin:6, target:94, knee:88, kp:180, ki:25, kd:150, floor:700, strength:35, time:250};
   var intervalBusy = false;
   var pidBusy = false;
   var intervalFocused = false;
@@ -1075,9 +1075,9 @@
   function syncPidUi(){
     if (!targetSlider) return;
     syncTargetUi(configWallNow());
-    kp = clampNum(kp, 0, 300, 90);
-    ki = clampNum(ki, 0, 200, 30);
-    kd = clampNum(kd, 0, 200, 40);
+    kp = clampNum(kp, 0, 300, 180);
+    ki = clampNum(ki, 0, 200, 25);
+    kd = clampNum(kd, 0, 200, 150);
     floor = clampNum(floor, 0, 1000, 700);
     timeMs = clampNum(timeMs, 0, 2000, 250);
     strength = clampNum(strength, 0, 100, 35);
@@ -1337,9 +1337,9 @@
       applyPid(key, v);
     });
   }
-  bindPidSlider(kpSlider, 'kp', function(v){ kp = clampNum(v, 0, 300, 90); });
-  bindPidSlider(kiSlider, 'ki', function(v){ ki = clampNum(v, 0, 200, 30); });
-  bindPidSlider(kdSlider, 'kd', function(v){ kd = clampNum(v, 0, 200, 40); });
+  bindPidSlider(kpSlider, 'kp', function(v){ kp = clampNum(v, 0, 300, 180); });
+  bindPidSlider(kiSlider, 'ki', function(v){ ki = clampNum(v, 0, 200, 25); });
+  bindPidSlider(kdSlider, 'kd', function(v){ kd = clampNum(v, 0, 200, 150); });
   bindPidSlider(floorSlider, 'floor', function(v){ floor = clampNum(v, 0, 1000, 700); });
   bindPidSlider(strengthSlider, 'strength', function(v){ strength = clampNum(v, 0, 100, 35); });
   bindPidSlider(timeSlider, 'time', function(v){ timeMs = clampNum(v, 0, 2000, 250); });
@@ -1744,7 +1744,7 @@
   }
   function startTestPoll(){
     if (testPollTimer) return;
-    testPollTimer = setTimeout(pollTest, 300);
+    testPollTimer = setTimeout(pollTest, 500);
   }
   function pollTest(){
     testPollTimer = null;
@@ -1761,7 +1761,7 @@
       testPollFails = 0;
       if (st.running) {
         renderTestLive(st);
-        testPollTimer = setTimeout(pollTest, 300);
+        testPollTimer = setTimeout(pollTest, 500);
       } else {
         testRunning = false;
         updateTestUi();
@@ -2024,58 +2024,42 @@
     var fmin = main.min, ceil = settings.boost ? main.abs : main.ceil;
     var temp = start.temp;
     var hardLatch = false;
-    var tf = temp * 1000, slope = 0, bias = 0, applied = null;
+    var tf = temp * 1000, slope = 0, bias = 500, applied = null;
     var A = model.A, B = model.B, C = model.C;
     var dtMs = 100, step = 0;
     var predT = [], predF = [];
 
     function simulatePid(rawC, dt){
-      var wallM = wall * 1000, targetM = target * 1000, relM = release * 1000;
-      var raw = rawC * 1000, t, out, outRaw, err, pterm, dterm, ki, delta, knee;
+      var wallM = wall * 1000, targetM = target * 1000;
+      var raw = rawC * 1000, t, out, err, pterm, dterm, scale;
       if (dt > 0) {
-        var nf = (raw > tf) ? (tf * 2 + raw) / 3 : (tf * 3 + raw) / 4;
+        var nf = (raw > tf) ? (tf + (raw - tf) * 3 / 5) : (tf + (raw - tf) * 7 / 20);
         var sr = (nf - tf) * 1000 / dt;
-        slope = (slope * 3 + Math.max(-100000, Math.min(100000, sr))) / 4;
+        slope = slope + (Math.max(-100000, Math.min(100000, sr)) - slope) / 2;
         tf = nf;
       }
       t = tf;
-      if (hardLatch && raw <= wallM - 500) hardLatch = false;
-      if (raw >= wallM) hardLatch = true;
-      if (hardLatch) {
+      scale = (50 + settings.strength) / 100;
+      if (raw >= wallM) {
         if (bias > 0) bias = bias * 7 / 8;
-        bias = Math.max(-300, Math.min(400, bias));
-        applied = 0;
-        return 0;
-      }
-      knee = (target - (settings.kneeMargin || 6)) * 1000;
-      if (targetM <= relM) {
-        knee = targetM;
-        outRaw = (t <= targetM) ? 1000 : settings.floor * (wallM - t) / (wallM - targetM);
-      } else if (t <= knee) {
-        outRaw = 1000;
-      } else if (t <= targetM) {
-        outRaw = 1000 - (t - knee) * (1000 - settings.floor) / 1000;
-      } else {
-        outRaw = settings.floor * (wallM - t) / (wallM - targetM);
-      }
-      if (settings.strength !== 50) {
-        outRaw = 1000 - (1000 - outRaw) * (50 + settings.strength) / 100;
-        outRaw = Math.max(0, outRaw);
+        bias = Math.max(-300, Math.min(1000, bias));
+        out = Math.max(0, 1000 - (raw - wallM) * 350 / 1000);
+        applied = out;
+        return out;
       }
       err = targetM - t;
-      if (err > 300 && bias < 0) bias = 0;
-      pterm = Math.max(-300, Math.min(300, err * settings.kp / 1000));
-      dterm = Math.max(-200, Math.min(200, -(slope * settings.kd / 1000)));
-      var outRaw2 = outRaw + pterm + dterm + bias;
-      out = Math.max(0, Math.min(1000, outRaw2));
+      pterm = Math.max(-600, Math.min(600, err * settings.kp / 1000));
+      dterm = Math.max(-600, Math.min(600, -(slope * settings.kd / 1000)));
+      pterm *= scale;
+      dterm *= scale;
+      var rawOut = bias + pterm + dterm;
+      out = Math.max(0, Math.min(1000, rawOut));
       if (err > 0) {
-        ki = settings.ki;
-        if (out < 1000 || outRaw2 < 1000) bias += ki * err / 1000 * dt / 1000;
+        if (rawOut < 1000) bias += (settings.ki * err / 1000) * dt / 1000;
       } else if (err < 0) {
-        ki = settings.ki * 40 / 100;
-        if (out > 0 || outRaw2 > 0) bias += ki * err / 1000 * dt / 1000;
+        if (rawOut > 0) bias += (settings.ki * err / 1000) * dt * 65 / 100000;
       }
-      bias = Math.max(-300, Math.min(400, bias));
+      bias = Math.max(-300, Math.min(1000, bias));
       if (settings.time > 0 && applied !== null && dt > 0) {
         out = (applied * settings.time + out * dt) / (settings.time + dt);
         out = Math.max(0, Math.min(1000, out));
@@ -2443,9 +2427,9 @@
       if (!isFinite(targetC)) targetC = (Number(d.wall) || 95) - margin;
       kneeC = Number(d.knee);
       if (!isFinite(kneeC)) kneeC = targetC - kneeMargin;
-      kp = Number(d.kp); if (!isFinite(kp)) kp = 90;
-      ki = Number(d.ki); if (!isFinite(ki)) ki = 30;
-      kd = Number(d.kd); if (!isFinite(kd)) kd = 40;
+      kp = Number(d.kp); if (!isFinite(kp)) kp = 180;
+      ki = Number(d.ki); if (!isFinite(ki)) ki = 25;
+      kd = Number(d.kd); if (!isFinite(kd)) kd = 150;
       floor = Number(d.floor); if (!isFinite(floor)) floor = 700;
       strength = Number(d.strength); if (!isFinite(strength)) strength = 35;
       timeMs = Number(d.time_ms); if (!isFinite(timeMs)) timeMs = 250;
@@ -2633,7 +2617,7 @@
   refreshTestStatus();
   setInterval(function(){
     if (!document.hidden && !interacting) refresh();
-  }, 3000);
+  }, 5000);
   document.addEventListener('visibilitychange', function(){
     if (!document.hidden && !interacting) refresh();
   });

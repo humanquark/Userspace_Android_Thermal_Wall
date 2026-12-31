@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# userspace thermal wall service v0.6.1-alpha — 开机启动看门狗
+# userspace thermal wall service v0.6.2-alpha — 开机启动看门狗
 
 PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin:$PATH
 export PATH
@@ -191,6 +191,30 @@ if [ ! -f "$DIR/.v0508" ]; then
         fi
     fi
     : > "$DIR/.v0508" 2>/dev/null
+fi
+
+# 0.6.2：目标改为贴近温度墙（默认墙下 1℃），并提高 P/D 增益、去掉固定曲线压低。
+# 只迁移仍等于旧默认值的项，用户自定义的值保持不动。
+if [ ! -f "$DIR/.v062" ]; then
+    if [ -f "$DIR/config" ]; then
+        while IFS='=' read -r _k _v; do
+            [ -n "$_k" ] || continue
+            case "$_k" in
+                MARGIN_C) [ "$_v" = "6" ] && _v=1 ;;
+                KP) [ "$_v" = "90" ] && _v=180 ;;
+                KI) [ "$_v" = "30" ] && _v=25 ;;
+                KD) [ "$_v" = "40" ] && _v=150 ;;
+            esac
+            printf '%s=%s\n' "$_k" "$_v"
+        done < "$DIR/config" > "$DIR/config.tmp" 2>/dev/null
+        if [ -s "$DIR/config.tmp" ]; then
+            mv -f "$DIR/config.tmp" "$DIR/config" 2>/dev/null
+            log_now "config migrated: 0.6.2 target near wall and faster PID gains"
+        else
+            rm -f "$DIR/config.tmp" 2>/dev/null
+        fi
+    fi
+    : > "$DIR/.v062" 2>/dev/null
 fi
 
 # 4) 启动看门狗，由它拉起并看护 daemon

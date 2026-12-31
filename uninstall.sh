@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# userspace thermal wall uninstall v0.6.1-alpha
+# userspace thermal wall uninstall v0.6.2-alpha
 # 目标：清理本模块和旧版本留下的一切运行状态，恢复所有 cpufreq policy 的
 # scaling_max_freq 到 cpuinfo_max_freq，并把节点权限恢复为系统默认 0444。
 #
@@ -112,6 +112,7 @@ rm -f "$PIDFILE" "$WDPID" "$STOP" "$DIR/state.json" "$DIR/daemon.log" \
       "$DIR/daemon_recent.log" "$DIR/daemon_exit" "$DIR/web_server.sh" "$DIR/web_server.pid" \
       "$DIR/status.json" "$DIR/state.json.tmp" "$DIR/.preflight_ps.tmp" \
       "$DIR"/.proc_thermal.tmp "$DIR"/.proc_all.tmp \
-      "$DIR/update.json" "$DIR/update.info" "$DIR/update.zip" "$DIR/update.zip.part" "$DIR/update.zip.url" 2>/dev/null
+      "$DIR/update.json" "$DIR/update.info" "$DIR/update.zip" "$DIR/update.zip.part" "$DIR/update.zip.url" \
+      "$DIR/cool.cache" "$DIR/trip.cache" 2>/dev/null
 # 清理旧版内核模块与 Web 服务文件（若管理器没有删除它们）。
 rm -rf "$DIR/kernel" "$DIR/post-fs-data.sh" "$DIR/web_server.sh" "$DIR/webui" 2>/dev/null

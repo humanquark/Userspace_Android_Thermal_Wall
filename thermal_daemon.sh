@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 daemon v0.6.1-alpha
+# 用户态安卓温控墙 daemon v0.6.2-alpha
 #
 # 设计要点：
 # - 不再写死 cpu0/cpu6。按内核实际 cpufreq policy 发现 1..4 个集群，
@@ -45,13 +45,13 @@ MIN_WALL=70
 MAX_WALL=105
 MIN_INTERVAL=1
 MAX_INTERVAL=10
-DEFAULT_MARGIN_C=6
+DEFAULT_MARGIN_C=1
 DEFAULT_KNEE_MARGIN_C=6
 DEFAULT_STRENGTH=35
 DEFAULT_TIME_MS=250
-DEFAULT_KP=90
-DEFAULT_KI=30
-DEFAULT_KD=40
+DEFAULT_KP=180
+DEFAULT_KI=25
+DEFAULT_KD=150
 DEFAULT_FLOOR=700
 DEFAULT_INTERVAL_MS=1000
 MIN_INTERVAL_MS=50
@@ -59,11 +59,11 @@ MAX_INTERVAL_MS=2000
 REASSERT_SEC=30
 TIME_PERIOD_MS=2000000000
 FAST_BAND_C=8
-FAST_SLEEP=0.1
+FAST_SLEEP=0.2
 FAST_HOLD_MS=1500
-CFG_RELOAD_MS=1000
+CFG_RELOAD_MS=2000
 HARD_HYST_MC=500
-GOV_TRY_INTERVAL_MS=15000
+GOV_TRY_INTERVAL_MS=60000
 GOV_ATTEMPT_LIMIT=3
 WRITE_BACKOFF_SEC=10
 BOOST_REASSERT_MS=5000
@@ -111,7 +111,7 @@ T0_MS=0
 PREV_ABS_MS=0
 ALGO_PREV=""
 CTRL_SIG_PREV=""
-BIAS=0
+BIAS=500
 SLOPE_F=0
 T_FILT_MC=""
 T_FILT_MS=0
@@ -328,15 +328,18 @@ read_markers() {
 # 所有乘法限制在 32 位 mksh 的安全范围（归一化输出 0..1000）。
 pid_step() {
     local raw_mc=$1 now_ms=$2 wall_c=$3 margin_c=$4 knee_margin_c=$5
-    local wall_mc rel_mc target_mc knee_mc t dt err pterm dterm ki
-    local slope_raw newf out out_raw delta adj
+    local wall_mc target_mc knee_mc t dt raw
+    local err pterm dterm u raw_out scale
+    local newf slope_raw
 
     wall_mc=$(( wall_c * 1000 ))
     target_mc=$(( (wall_c - margin_c) * 1000 ))
     knee_mc=$(( (wall_c - margin_c - knee_margin_c) * 1000 ))
-    rel_mc=$(( RUN_RELEASE * 1000 ))
+    [ "$knee_mc" -lt 40000 ] && knee_mc=40000
+    raw=$raw_mc
+
     if [ -z "$T_FILT_MC" ]; then
-        T_FILT_MC=$raw_mc
+        T_FILT_MC=$raw
         T_FILT_MS=$now_ms
         SLOPE_F=0
         dt=0
@@ -345,14 +348,14 @@ pid_step() {
         if [ "$dt" -lt 0 ]; then dt=$(( dt + TIME_PERIOD_MS )); fi
         [ "$dt" -lt 50 ] && dt=50
         [ "$dt" -gt 5000 ] && dt=5000
-        # 上升快跟、下降平滑：既避免热尖峰滞后，也减少噪声导致的频率抖动
-        if [ "$raw_mc" -gt "$T_FILT_MC" ]; then
-            newf=$(( (T_FILT_MC * 2 + raw_mc) / 3 ))
+        # 快速跟随：上升更积极，下降保留少量平滑但不再拖慢回升
+        if [ "$raw" -gt "$T_FILT_MC" ]; then
+            newf=$(( T_FILT_MC + (raw - T_FILT_MC) * 3 / 5 ))
         else
-            newf=$(( (T_FILT_MC * 3 + raw_mc) / 4 ))
+            newf=$(( T_FILT_MC + (raw - T_FILT_MC) * 7 / 20 ))
         fi
         slope_raw=$(( (newf - T_FILT_MC) * 1000 / dt ))
-        SLOPE_F=$(( (SLOPE_F * 3 + slope_raw) / 4 ))
+        SLOPE_F=$(( SLOPE_F + (slope_raw - SLOPE_F) / 2 ))
         [ "$SLOPE_F" -gt 100000 ] && SLOPE_F=100000
         [ "$SLOPE_F" -lt -100000 ] && SLOPE_F=-100000
         T_FILT_MC=$newf
@@ -360,90 +363,59 @@ pid_step() {
     fi
     t=$T_FILT_MC
 
-    # 硬墙带回差：越过墙后先保持最低输出，直到温度比墙低 0.5℃ 才释放，
-    # 避免温度在墙边抖动时频率在最低/最高之间反复跳变。
-    if [ "$HARD_LATCH" = 1 ]; then
-        if [ "$raw_mc" -le $(( wall_mc - HARD_HYST_MC )) ]; then HARD_LATCH=0; fi
-    fi
-    if [ "$raw_mc" -ge "$wall_mc" ]; then HARD_LATCH=1; fi
-    if [ "$HARD_LATCH" = 1 ]; then
-        # 只对“正积分”做乘性回退。旧版在墙上一旦 BIAS 为负就每轮再减 10，
-        # 高负载持续贴着墙时会把 BIAS 拧到 -1000，降温后要很久才回升——
-        # 这正是“频率落过低 / 涨得慢”的主要来源之一。
+    # 硬墙保护：不锁死在最低频。越墙后按超出量快速压低输出，
+    # 回到墙下立即恢复 PI 计算，避免“拉低过头/回升慢”。
+    scale=$(( 50 + STRENGTH ))
+    if [ "$raw" -ge "$wall_mc" ]; then
         if [ "$BIAS" -gt 0 ]; then BIAS=$(( BIAS * 7 / 8 )); fi
-        [ "$BIAS" -gt 400 ] && BIAS=400
+        [ "$BIAS" -gt 1000 ] && BIAS=1000
         [ "$BIAS" -lt -300 ] && BIAS=-300
-        APPLIED_PM=0
-        OUT_PM=0
+        # 比例限幅：超过墙的毫度每 1℃ 降 35% 输出，避免一越墙就把频率拉到最低
+        u=$(( 1000 - (raw - wall_mc) * 350 / 1000 ))
+        [ "$u" -lt 0 ] && u=0
+        APPLIED_PM=$u
+        OUT_PM=$u
         return 0
     fi
 
-    # 基准输出（旧版是 release->墙的 100%->0 直线；现在把回落集中在目标附近）
-    # 满频阈值由 KNEE_MARGIN_C 控制，默认目标下 5℃ 请求满频。
-    if [ "$target_mc" -le "$rel_mc" ]; then
-        knee_mc=$target_mc
-        if [ "$t" -le "$target_mc" ]; then
-            out_raw=1000
-        else
-            out_raw=$(( FLOOR * (wall_mc - t) / (wall_mc - target_mc) ))
-        fi
-    elif [ "$t" -le "$knee_mc" ]; then
-        out_raw=1000
-    elif [ "$t" -le "$target_mc" ]; then
-        out_raw=$(( 1000 - (t - knee_mc) * (1000 - FLOOR) / 1000 ))
-    else
-        out_raw=$(( FLOOR * (wall_mc - t) / (wall_mc - target_mc) ))
-    fi
-    # 降频强度：只缩放墙下的基准回落；50 = 旧行为，0 减半回落，100 加大到 1.5 倍。
-    # 硬墙分支在此之前已返回，所以不会影响硬墙保护。
-    if [ "$STRENGTH" -ne 50 ]; then
-        adj=$(( (1000 - out_raw) * (50 + STRENGTH) / 100 ))
-        out_raw=$(( 1000 - adj ))
-        [ "$out_raw" -lt 0 ] && out_raw=0
-    fi
-
+    # 纯 PI + 斜率阻尼：不再使用固定曲线把稳态压到目标以下。
     err=$(( target_mc - t ))
-    # 温度已经比目标低 0.3℃ 以上：上一次过热的负积分不再适用，立刻丢弃，
-    # 否则负载刚结束时仍会被旧负积分压着，表现为“涨得慢”。
-    if [ "$err" -gt 300 ] && [ "$BIAS" -lt 0 ]; then BIAS=0; fi
     pterm=$(( err * KP / 1000 ))
-    [ "$pterm" -gt 300 ] && pterm=300
-    [ "$pterm" -lt -300 ] && pterm=-300
+    [ "$pterm" -gt 600 ] && pterm=600
+    [ "$pterm" -lt -600 ] && pterm=-600
     dterm=$(( -(SLOPE_F * KD / 1000) ))
-    [ "$dterm" -gt 200 ] && dterm=200
-    [ "$dterm" -lt -200 ] && dterm=-200
+    [ "$dterm" -gt 600 ] && dterm=600
+    [ "$dterm" -lt -600 ] && dterm=-600
+    # 降频强度缩放 P/D 增益（100% 为 1.5 倍，35% 约 0.85 倍）
+    pterm=$(( pterm * scale / 100 ))
+    dterm=$(( dterm * scale / 100 ))
+    # 以积分值作为基准输出（默认 500 起），PI 直接叠加纠偏；
+    # 高负载时积分会学习到所需占空比，而不是被固定成某个低百分比。
+    raw_out=$(( BIAS + pterm + dterm ))
+    u=$raw_out
+    [ "$u" -gt 1000 ] && u=1000
+    [ "$u" -lt 0 ] && u=0
 
-    out=$(( out_raw + pterm + dterm + BIAS ))
-    [ "$out" -gt 1000 ] && out=1000
-    [ "$out" -lt 0 ] && out=0
-
-    # 抗积分饱和；低于目标时增长快，高于目标时缓慢回落
+    # 条件积分（抗饱和）：输出到顶不再加正积分，输出到底不再加负积分。
     if [ "$err" -gt 0 ]; then
-        ki=$KI
-        if [ "$out" -lt 1000 ] || [ $(( out_raw + pterm + dterm + BIAS )) -lt 1000 ]; then
-            delta=$(( ki * err / 1000 * dt / 1000 ))
-            BIAS=$(( BIAS + delta ))
+        if [ "$raw_out" -lt 1000 ]; then
+            BIAS=$(( BIAS + (KI * err / 1000) * dt / 1000 ))
         fi
     elif [ "$err" -lt 0 ]; then
-        ki=$(( KI * 40 / 100 ))
-        if [ "$out" -gt 0 ] || [ $(( out_raw + pterm + dterm + BIAS )) -gt 0 ]; then
-            delta=$(( ki * err / 1000 * dt / 1000 ))
-            BIAS=$(( BIAS + delta ))
+        if [ "$raw_out" -gt 0 ]; then
+            BIAS=$(( BIAS + (KI * err / 1000) * dt * 65 / 100000 ))
         fi
     fi
-    # 积分只负责修正基准偏差，限制在 [-300, 400]，避免长期贴墙后
-    # 负积分过大导致回落过深、回升过慢（上限 400 已足够把目标处顶到满输出）。
-    [ "$BIAS" -gt 400 ] && BIAS=400
+    [ "$BIAS" -gt 1000 ] && BIAS=1000
     [ "$BIAS" -lt -300 ] && BIAS=-300
 
-    # 降频时间：对 PID 输出做时间常数平滑。0 表示立即响应；越大，变化越慢越平滑。
     if [ "$TIME_MS" -gt 0 ] && [ -n "$APPLIED_PM" ] && [ "$dt" -gt 0 ]; then
-        out=$(( (APPLIED_PM * TIME_MS + out * dt) / (TIME_MS + dt) ))
-        [ "$out" -gt 1000 ] && out=1000
-        [ "$out" -lt 0 ] && out=0
+        u=$(( (APPLIED_PM * TIME_MS + u * dt) / (TIME_MS + dt) ))
+        [ "$u" -gt 1000 ] && u=1000
+        [ "$u" -lt 0 ] && u=0
     fi
-    APPLIED_PM=$out
-    OUT_PM=$out
+    APPLIED_PM=$u
+    OUT_PM=$u
 }
 
 # 旧版线性（保留供对比/回退）
@@ -668,7 +640,7 @@ while [ "$_ci" -lt "$CL_COUNT" ]; do
     _ci=$(( _ci + 1 ))
 done
 
-log_now "daemon started (v0.6.1-alpha) pid=$$ sys=$SYS clusters=$CL_COUNT sensors=$(printf '%s' "$CPU_ZONES" | wc -w) kind=$CPU_ZONE_KIND interval_ms=$INTERVAL_MS margin=$MARGIN_C knee_margin=$KNEE_MARGIN_C strength=$STRENGTH time_ms=$TIME_MS"
+log_now "daemon started (v0.6.2-alpha) pid=$$ sys=$SYS clusters=$CL_COUNT sensors=$(printf '%s' "$CPU_ZONES" | wc -w) kind=$CPU_ZONE_KIND interval_ms=$INTERVAL_MS margin=$MARGIN_C knee_margin=$KNEE_MARGIN_C strength=$STRENGTH time_ms=$TIME_MS"
 rm -f "$DAEMON_EXIT_FILE" 2>/dev/null
 
 uptime_ms
@@ -685,7 +657,7 @@ while :; do
         PREV_STATE_SIG=""
         STATE_DIRTY=0
         CTRL_SIG_PREV=""
-        T_FILT_MC=""; T_FILT_MS=0; SLOPE_F=0; BIAS=0; APPLIED_PM=""; FAST_UNTIL=0
+        T_FILT_MC=""; T_FILT_MS=0; SLOPE_F=0; BIAS=500; APPLIED_PM=""; FAST_UNTIL=0
         log_now "uptime ms wrapped; timers/controller state reset"
     fi
     PREV_ABS_MS=$OUT_MS
@@ -741,7 +713,7 @@ while :; do
 
     _sig="$RUN_WALL:$RUN_RELEASE:$MARGIN_C:$STRENGTH:$TIME_MS:$KP:$KI:$KD:$FLOOR:$ALGO:$BOOST_EFF:$WALL_OFF"
     if [ "$ALGO" != "$ALGO_PREV" ] || [ "$_sig" != "$CTRL_SIG_PREV" ]; then
-        BIAS=0
+        BIAS=500
         SLOPE_F=0
         T_FILT_MC=""
         T_FILT_MS=0
@@ -752,6 +724,8 @@ while :; do
         BOOST_LAST_REASSERT_MS=-100000
         ALGO_PREV=$ALGO
         CTRL_SIG_PREV=$_sig
+        STATE_TS=-1000
+        STATE_DIRTY=1
         log_now "control reset: algo=$ALGO wall=$RUN_WALL release=$RUN_RELEASE margin=$MARGIN_C knee_margin=$KNEE_MARGIN_C strength=$STRENGTH time_ms=$TIME_MS kp=$KP ki=$KI kd=$KD floor=$FLOOR boost=$BOOST_EFF wall_off=$WALL_OFF clusters=$CL_COUNT"
     fi
 
@@ -925,7 +899,7 @@ while :; do
         PREV_STATE_SIG=$_state_sig
     fi
     if [ "$STATE_DIRTY" = 1 ]; then
-        if [ "$_state" != "$PREV_STATE" ] || [ $(( _now - STATE_TS )) -ge 10 ]; then
+        if [ "$_state" != "$PREV_STATE" ] || [ $(( _now - STATE_TS )) -ge 15 ]; then
             _epoch=$(date +%s 2>/dev/null)
             case "$_epoch" in ''|*[!0-9]*) _epoch=0 ;; esac
             printf '{"ts":%s,"temp":%s,"wall":%s,"wall_config":%s,"test_wall":%s,"release":%s,"margin":%s,"knee_margin":%s,"strength":%s,"time_ms":%s,"kp":%s,"ki":%s,"kd":%s,"floor":%s,"interval_ms":%s,"algo":"%s","boost":%s,"test_boost":%s,"test_mode":%s,"off":%s,"bias":%s,"slope":%s,"state":"%s","sensor":%s,"clusters":%s,"target":[%s],"max":[%s]}\n' \
@@ -939,7 +913,7 @@ while :; do
     PREV_STATE=$_state
 
     # 日志 128KB 截断（限速后增长慢）
-    if [ $(( _now - LOG_CHECK_TS )) -ge 60 ]; then
+    if [ $(( _now - LOG_CHECK_TS )) -ge 300 ]; then
         LOG_CHECK_TS=$_now
         _sz=$(wc -c < "$LOG" 2>/dev/null)
         case "$_sz" in
