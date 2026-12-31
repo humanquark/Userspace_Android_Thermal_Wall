@@ -49,6 +49,7 @@ License: GPL-3.0 (see `LICENSE`)
 - Burn-in supports start/stop, 15-second results, and a copyable report. The chart follows wall, target, gains, strength, and timing.
 - CPU zones, thermal components/parameters, and diagnostic data expand on demand. Diagnostics include preflight, state, CPU trips, cooling, cpufreq, properties, load, and recent daemon logs.
 - Diagnostic headings follow the detected device family. Light/dark theme is in the top right.
+- The Update card checks the latest GitHub Release and can download the module zip to `/sdcard/Download`; install it from the KernelSU/SukiSU modules page and reboot.
 
 ## System limits and conflicts
 
@@ -75,6 +76,7 @@ License: GPL-3.0 (see `LICENSE`)
 | `test.json`, `test.status` | Current or previous burn-in results and samples |
 | `preflight.json` | Read-only boot preflight snapshot; `preflight-live.json` is for runtime viewing |
 | `wall_manual`, `daemon_recent.log`, `startup_loop` | Manual confirmation, boot history, and protection marker |
+| `update.json`, `update.info`, `update.zip` | Last update-check result, pending update info, and downloaded module zip |
 
 ## Compatibility
 

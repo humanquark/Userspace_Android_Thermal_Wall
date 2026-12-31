@@ -1,11 +1,12 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.5.1-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.6.0-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
 #   set-interval <ms> | set-pid <target|knee|kp|ki|kd|floor|strength|time> <value>
 #   set-strength <0..100>（兼容别名） | reset-pid | reset-temps | repair-governor | set-autogov <on|off>
 #   set-wall <on|off> | set-unlock <on|off>（兼容别名，控制 boost）
 #   test-start | test-status | test-stop | components | log | diagnostics
+#   update-check | update-status | update-download
 
 PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin:$PATH
 export PATH
@@ -49,6 +50,13 @@ MANUAL_FILE="$DIR/wall_manual"
 RECENT_FILE="$DIR/daemon_recent.log"
 LOOP_FILE="$DIR/startup_loop"
 DAEMON_EXIT_FILE="$DIR/daemon_exit"
+UPDATE_FILE="$DIR/update.json"
+UPDATE_INFO_FILE="$DIR/update.info"
+UPDATE_ZIP="$DIR/update.zip"
+UPDATE_ZIP_URL="${UPDATE_ZIP}.url"
+UPDATE_REPO="humanquark/Userspace_Android_Thermal_Wall"
+UPDATE_API="https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=20"
+UPDATE_DEST_DIR="/sdcard/Download"
 
 . "$DIR/thermal_lib.sh"
 
@@ -65,6 +73,7 @@ DEFAULT_FLOOR=700
 DEFAULT_INTERVAL_MS=1000
 MIN_INTERVAL_MS=50
 MAX_INTERVAL_MS=2000
+UPDATE_TIMEOUT=15
 
 WALL_C=95
 RELEASE_C=85
@@ -268,6 +277,260 @@ version() {
     fi
     sanitize "$VER"
     VER=$OUT_STR
+}
+
+# ===== 在线更新（GitHub Releases） =====
+
+# 将字符串按 JSON 字符串的内容转义（输出到 OUT_JSON）。
+json_escape() {
+    OUT_JSON=$(printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g')
+}
+
+update_net_get() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --connect-timeout 8 --max-time "$UPDATE_TIMEOUT" \
+            -H 'User-Agent: ThermalWall-Updater' \
+            -H 'Accept: application/vnd.github+json' "$1" 2>/dev/null
+        return $?
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        wget -q -T "$UPDATE_TIMEOUT" -O - \
+            --header='User-Agent: ThermalWall-Updater' \
+            --header='Accept: application/vnd.github+json' "$1" 2>/dev/null
+        return $?
+    fi
+    return 127
+}
+
+update_net_download() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --connect-timeout 8 --max-time 120 \
+            -H 'User-Agent: ThermalWall-Updater' \
+            -o "$2" "$1" 2>/dev/null
+        return $?
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        wget -q -T 120 --header='User-Agent: ThermalWall-Updater' \
+            -O "$2" "$1" 2>/dev/null
+        return $?
+    fi
+    return 127
+}
+
+# 语义化版本比较：输出 1（a>b）/0（相等）/-1（a<b）。
+# 支持 0.6.0-alpha、0.6.0-alpha.2、0.6.0 这类形式。
+update_ver_cmp() {
+    local a=$1 b=$2 ar="" br="" a1 a2 a3 b1 b2 b3 ak=9 an=0 bk=9 bn=0
+    case "$a" in v*|V*) a=${a#?} ;; esac
+    case "$b" in v*|V*) b=${b#?} ;; esac
+    a=${a%%+*}; b=${b%%+*}
+    case "$a" in *-*) ar=${a#*-}; a=${a%%-*} ;; esac
+    case "$b" in *-*) br=${b#*-}; b=${b%%-*} ;; esac
+    a1=${a%%.*}; a=${a#*.}; a2=${a%%.*}; a=${a#*.}; a3=${a%%.*}
+    b1=${b%%.*}; b=${b#*.}; b2=${b%%.*}; b=${b#*.}; b3=${b%%.*}
+    is_uint "$a1" || a1=0; is_uint "$a2" || a2=0; is_uint "$a3" || a3=0
+    is_uint "$b1" || b1=0; is_uint "$b2" || b2=0; is_uint "$b3" || b3=0
+    if [ "$a1" -ne "$b1" ]; then [ "$a1" -gt "$b1" ] && echo 1 || echo -1; return 0; fi
+    if [ "$a2" -ne "$b2" ]; then [ "$a2" -gt "$b2" ] && echo 1 || echo -1; return 0; fi
+    if [ "$a3" -ne "$b3" ]; then [ "$a3" -gt "$b3" ] && echo 1 || echo -1; return 0; fi
+    # 正式版高于任意预发布版
+    if [ -z "$ar" ] && [ -z "$br" ]; then echo 0; return 0; fi
+    if [ -z "$ar" ]; then echo 1; return 0; fi
+    if [ -z "$br" ]; then echo -1; return 0; fi
+    case "$ar" in
+        alpha) ak=0; an=0 ;;
+        alpha.*) ak=0; an=${ar#alpha.}; is_uint "$an" || an=0 ;;
+        beta) ak=1; an=0 ;;
+        beta.*) ak=1; an=${ar#beta.}; is_uint "$an" || an=0 ;;
+        rc) ak=2; an=0 ;;
+        rc.*) ak=2; an=${ar#rc.}; is_uint "$an" || an=0 ;;
+    esac
+    case "$br" in
+        alpha) bk=0; bn=0 ;;
+        alpha.*) bk=0; bn=${br#alpha.}; is_uint "$bn" || bn=0 ;;
+        beta) bk=1; bn=0 ;;
+        beta.*) bk=1; bn=${br#beta.}; is_uint "$bn" || bn=0 ;;
+        rc) bk=2; bn=0 ;;
+        rc.*) bk=2; bn=${br#rc.}; is_uint "$bn" || bn=0 ;;
+    esac
+    if [ "$ak" -ne "$bk" ]; then [ "$ak" -gt "$bk" ] && echo 1 || echo -1; return 0; fi
+    if [ "$an" -ne "$bn" ]; then [ "$an" -gt "$bn" ] && echo 1 || echo -1; return 0; fi
+    echo 0
+}
+
+# 从 GitHub releases 数组里取第一个（最新）release 对象。
+update_first_object() {
+    printf '%s' "$1" | awk '
+    {
+        for (i=1; i<=length($0); i++) {
+            c=substr($0,i,1)
+            if (instr) {
+                buf=buf c
+                if (esc) esc=0
+                else if (c=="\\") esc=1
+                else if (c=="\"") instr=0
+                continue
+            }
+            if (c=="\"") { instr=1; buf=buf c; continue }
+            if (c=="{") {
+                depth++
+                if (depth==1) buf="{"; else buf=buf c
+                continue
+            }
+            if (c=="}") {
+                depth--
+                buf=buf c
+                if (depth==0) { print buf; exit }
+                continue
+            }
+            if (depth>0) buf=buf c
+        }
+    }'
+}
+
+update_check_emit() {
+    local ok=$1 status=$2 cur=$3 latest=$4 avail=$5 dl=$6 name=$7 digest=$8 msg=$9
+    local latest_j msg_j dl_j name_j digest_j json
+    json_escape "$latest"; latest_j=$OUT_JSON
+    json_escape "$msg"; msg_j=$OUT_JSON
+    json_escape "$dl"; dl_j=$OUT_JSON
+    json_escape "$name"; name_j=$OUT_JSON
+    json_escape "$digest"; digest_j=$OUT_JSON
+    json=$(printf '{"ok":%s,"status":"%s","current":"%s","latest":"%s","available":%s,"download_url":"%s","name":"%s","digest":"%s","msg":"%s","ts":%s}' \
+        "$ok" "$status" "$cur" "$latest_j" "$avail" "$dl_j" "$name_j" "$digest_j" "$msg_j" "$(date +%s 2>/dev/null || echo 0)")
+    if printf '%s\n' "$json" > "$UPDATE_FILE.tmp" 2>/dev/null; then
+        mv -f "$UPDATE_FILE.tmp" "$UPDATE_FILE" 2>/dev/null
+    fi
+    printf '%s\n' "$json"
+}
+
+update_download_emit() {
+    local ok=$1 err=$2 name=$3 tag=$4 path=$5 sha=$6 msg=$7
+    local name_j tag_j path_j sha_j msg_j json
+    json_escape "$name"; name_j=$OUT_JSON
+    json_escape "$tag"; tag_j=$OUT_JSON
+    json_escape "$path"; path_j=$OUT_JSON
+    json_escape "$sha"; sha_j=$OUT_JSON
+    json_escape "$msg"; msg_j=$OUT_JSON
+    json=$(printf '{"ok":%s,"err":"%s","name":"%s","tag":"%s","path":"%s","sha256":"%s","msg":"%s"}' \
+        "$ok" "$err" "$name_j" "$tag_j" "$path_j" "$sha_j" "$msg_j")
+    printf '%s\n' "$json"
+}
+
+update_check() {
+    local body obj cur latest dl digest name cmp status msg avail=0
+    cur=$VER
+    body=$(update_net_get "$UPDATE_API")
+    if [ -z "$body" ]; then
+        update_check_emit false check_failed "$cur" "" 0 "" "" "" "网络请求失败或超时，请检查网络后重试"
+        return 1
+    fi
+    obj=$(update_first_object "$body")
+    latest=$(printf '%s' "$obj" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ -z "$latest" ]; then
+        update_check_emit false check_failed "$cur" "" 0 "" "" "" "无法解析 Release 信息"
+        return 1
+    fi
+    dl=$(printf '%s' "$obj" | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.zip\)".*/\1/p' | head -n 1)
+    digest=$(printf '%s' "$obj" | sed -n 's/.*"digest"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    name=""
+    case "$dl" in
+        *.zip) name=${dl##*/} ;;
+        *) dl="" ;;
+    esac
+    cmp=$(update_ver_cmp "$latest" "$cur")
+    if [ "$cmp" = "1" ]; then
+        status="available"
+        if [ -n "$dl" ]; then
+            avail=1
+            msg="发现新版本 $latest"
+        else
+            msg="发现新版本 $latest，但该 Release 暂无安装包"
+        fi
+    elif [ "$cmp" = "0" ]; then
+        status="current"; msg="已是最新版本"
+    else
+        status="current"; msg="当前版本较新"
+    fi
+    update_check_emit true "$status" "$cur" "$latest" "$avail" "$dl" "$name" "$digest" "$msg"
+    if [ "$avail" = "1" ]; then
+        printf 'URL=%s\nTAG=%s\nNAME=%s\nDIGEST=%s\n' "$dl" "$latest" "$name" "$digest" > "$UPDATE_INFO_FILE.tmp" 2>/dev/null
+        mv -f "$UPDATE_INFO_FILE.tmp" "$UPDATE_INFO_FILE" 2>/dev/null
+    else
+        rm -f "$UPDATE_INFO_FILE" 2>/dev/null
+    fi
+}
+
+update_status() {
+    if [ -s "$UPDATE_FILE" ]; then
+        cat "$UPDATE_FILE" 2>/dev/null
+    else
+        printf '{"ok":false,"status":"not_checked","current":"%s","latest":"","available":0,"download_url":"","name":"","digest":"","msg":"尚未检查更新"}\n' "$VER"
+    fi
+}
+
+update_download() {
+    local urldata url tag name digest tag_safe path dest tmp
+    urldata=$(cat "$UPDATE_INFO_FILE" 2>/dev/null)
+    url=$(printf '%s' "$urldata" | sed -n 's/^URL=//p' | head -n 1)
+    tag=$(printf '%s' "$urldata" | sed -n 's/^TAG=//p' | head -n 1)
+    name=$(printf '%s' "$urldata" | sed -n 's/^NAME=//p' | head -n 1)
+    digest=$(printf '%s' "$urldata" | sed -n 's/^DIGEST=//p' | head -n 1)
+    if [ -z "$url" ]; then
+        update_download_emit false no_update "" "$tag" "" "" "没有可下载的新版本"
+        return 0
+    fi
+    tag_safe=${tag#v}
+    case "$tag_safe" in
+        ''|*[!A-Za-z0-9._-]*) tag_safe="unknown" ;;
+    esac
+    case "$name" in
+        *.zip) ;;
+        *) name="userspace_cpu_thermal_wall-$tag_safe.zip" ;;
+    esac
+    case "$name" in
+        *[!A-Za-z0-9._-]*|/*) name="userspace_cpu_thermal_wall-$tag_safe.zip" ;;
+    esac
+    tmp="$UPDATE_ZIP.part"
+    rm -f "$tmp" 2>/dev/null
+    if ! update_net_download "$url" "$tmp" || [ ! -s "$tmp" ]; then
+        rm -f "$tmp" 2>/dev/null
+        update_download_emit false download_failed "$name" "$tag" "" "" "下载失败，请检查网络后重试"
+        return 0
+    fi
+    if [ -n "$digest" ] && command -v sha256sum >/dev/null 2>&1; then
+        local got want
+        want=${digest#sha256:}
+        got=$(sha256sum "$tmp" 2>/dev/null | awk '{print $1}')
+        if [ -z "$got" ] || [ "$got" != "$want" ]; then
+            rm -f "$tmp" 2>/dev/null
+            update_download_emit false checksum_failed "$name" "$tag" "" "" "下载包校验失败，已删除；请重试"
+            return 0
+        fi
+    fi
+    if command -v unzip >/dev/null 2>&1; then
+        if ! unzip -tq "$tmp" >/dev/null 2>&1; then
+            rm -f "$tmp" 2>/dev/null
+            update_download_emit false invalid_zip "$name" "$tag" "" "" "下载包损坏或不是有效的模块包"
+            return 0
+        fi
+    fi
+    mv -f "$tmp" "$UPDATE_ZIP" 2>/dev/null || {
+        rm -f "$tmp" 2>/dev/null
+        update_download_emit false save_failed "$name" "$tag" "" "" "保存更新包失败"
+        return 0
+    }
+    printf '%s' "$url" > "$UPDATE_ZIP.url" 2>/dev/null
+    local sha
+    sha=$(sha256sum "$UPDATE_ZIP" 2>/dev/null | awk '{print $1}')
+    path="$UPDATE_ZIP"
+    if [ -d "$UPDATE_DEST_DIR" ] && [ -w "$UPDATE_DEST_DIR" ]; then
+        dest="$UPDATE_DEST_DIR/$name"
+        if cp -f "$UPDATE_ZIP" "$dest" 2>/dev/null; then
+            path=$dest
+        fi
+    fi
+    update_download_emit true "" "$name" "$tag" "$path" "$sha" "下载完成，已保存到 $path；到 KernelSU/SukiSU 模块页选择安装本地模块并重启"
 }
 
 device_info() {
@@ -1450,6 +1713,18 @@ components)
     fi
     [ "$_alert" = 0 ] && echo "ok"
     echo
+    ;;
+
+update-check)
+    update_check
+    ;;
+
+update-status)
+    update_status
+    ;;
+
+update-download)
+    update_download
     ;;
 
 diagnostics)

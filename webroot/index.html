@@ -449,6 +449,10 @@
     border-radius:999px;padding:9px 12px;font-size:12.5px;font-weight:600;
   }
   .btn-ghost.mini-btn{flex:0 0 auto;padding:7px 11px;font-size:11.5px;margin-top:10px}
+  .update-status{font-size:11.5px;color:var(--outline);line-height:1.6;margin-top:10px}
+  .update-status.available{color:var(--good)}
+  .update-status.failed{color:var(--error)}
+  .update-actions{display:flex;gap:8px;margin-top:10px}
   .note{font-size:11px;color:var(--outline);line-height:1.6;padding:0 4px}
   .warn-bar{
     display:none;margin:0;
@@ -684,6 +688,21 @@
       </div>
       <div class="note">常规轮询间隔。接近温度墙或主频较高时会自动提速到 100ms；如果当前间隔本身更短，则保持更快的设置。50ms 会增加 CPU 查询开销。</div>
     </div>
+  </section>
+
+  <section class="glass card" id="updateCard">
+    <div class="card-head">
+      <div>
+        <div class="card-title">模块更新</div>
+        <div class="card-sub" id="updateVer">检查 GitHub Release 中的新版本</div>
+      </div>
+    </div>
+    <div class="update-status" id="updateStatus">尚未检查更新</div>
+    <div class="update-actions">
+      <button class="btn-ghost" id="updateCheckBtn" type="button">检查更新</button>
+      <button class="btn-ghost" id="updateDownloadBtn" type="button" disabled>下载更新包</button>
+    </div>
+    <div class="note" style="margin-top:8px">检测与下载需要联网；下载完成后请在 KernelSU/SukiSU 管理器的模块页选择安装本地模块，并重启生效。</div>
   </section>
 
 
@@ -937,6 +956,8 @@
   var govBusy = false;
   var wallBusy = false;
   var algoBusy = false;
+  var updateBusy = false;
+  var updateState = null;
   var testRunning = false;
   var testPollTimer = null;
   var testPollFails = 0;
@@ -1607,7 +1628,7 @@
       var el = $(id);
       if (el) el.disabled = !!val;
     }
-    var busy = !!(wallBusy || boostBusy || algoBusy || intervalBusy || pidBusy || applying || govBusy || autoGovBusy);
+    var busy = !!(wallBusy || boostBusy || algoBusy || intervalBusy || pidBusy || applying || govBusy || autoGovBusy || updateBusy);
     var backendBlocked = !!lastData && (!lastData.daemon || !lastData.sensor || Number(lastData.sensor) === 0);
     var notReady = !lastData || testRunning || wallOff || manualNeeded || backendBlocked;
     var govLocked = !!(lastData && Number(lastData.governor_locked) === 1);
@@ -1632,6 +1653,8 @@
     setDisabled('copyTest', !lastTest);
     setDisabled('refreshDiag', !!diagBusy || testRunning);
     setDisabled('copyDiag', !!diagBusy || !$('diagBox').value || $('diagBox').value === '生成中…');
+    setDisabled('updateCheckBtn', updateBusy);
+    setDisabled('updateDownloadBtn', updateBusy || !updateState || Number(updateState.available) !== 1 || updateState.status !== 'available');
     setDisabled('pidToggle', algo !== 'pid' || testRunning || busy);
     setDisabled('resetPid', testRunning || busy);
     setDisabled('resetTemps', testRunning || busy || !tempsAreCustom());
@@ -1648,7 +1671,7 @@
   }
   function updateTestUi(){ updateButtonStates(); }
   function refreshButtonStates(){ if (typeof updateButtonStates === "function") updateButtonStates(); }
-  function busyGlobal(){ return !!(wallBusy || boostBusy || algoBusy || intervalBusy || pidBusy || applying || govBusy || autoGovBusy); }
+  function busyGlobal(){ return !!(wallBusy || boostBusy || algoBusy || intervalBusy || pidBusy || applying || govBusy || autoGovBusy || updateBusy); }
   function renderTestLive(st){
     if (!st) return;
     lastTest = null;
@@ -2457,6 +2480,8 @@
     $('footNote').textContent = '更新于 ' + new Date().toLocaleTimeString() +
       ' · 守护 ' + (d.daemon ? '运行中' : '未运行') +
       ' · 看门狗 ' + (d.watchdog ? '运行中' : '未运行');
+    var uv = $('updateVer');
+    if (uv && d.version && d.version !== 'unknown') uv.textContent = '当前版本 v' + String(d.version).replace(/^v/, '');
     updateTestUi();
     drawTestChart();
     refreshButtonStates();
@@ -2528,6 +2553,71 @@
     copyText($('diagBox').value, '已复制诊断数据', '复制失败，请长按文本框手动复制');
   });
 
+  function renderUpdate(st){
+    if (!st) return;
+    updateState = st;
+    var el = $('updateStatus');
+    if (el) {
+      var cls = 'update-status';
+      var msg = st.msg || '';
+      if (st.status === 'available') {
+        cls += ' available';
+        msg = msg || ('发现新版本 v' + String(st.latest || '').replace(/^v/, '') + '（当前 v' + String(st.current || '').replace(/^v/, '') + '）');
+      } else if (String(st.status || '').indexOf('fail') >= 0 || st.ok === false) {
+        cls += ' failed';
+      }
+      el.className = cls;
+      el.textContent = msg || ('当前版本 v' + String((st.current || '')).replace(/^v/, ''));
+    }
+    refreshButtonStates();
+  }
+
+  function refreshUpdateStatus(){
+    ctl('update-status', 8000).then(function(out){
+      if (!out) return;
+      try { renderUpdate(JSON.parse(String(out).trim())); } catch(e) {}
+    }, function(){});
+  }
+
+  $('updateCheckBtn').addEventListener('click', function(){
+    if (updateBusy) return;
+    updateBusy = true;
+    refreshButtonStates();
+    var el = $('updateStatus');
+    if (el) { el.className = 'update-status'; el.textContent = '正在检查 GitHub Release…'; }
+    ctl('update-check', 25000).then(function(out){
+      updateBusy = false;
+      try { renderUpdate(JSON.parse(String(out).trim())); } catch(e) { refreshButtonStates(); }
+    }, function(err){
+      updateBusy = false;
+      renderUpdate({ok:false,status:'check_failed',msg:'检查更新失败：' + (err && err.message ? err.message : '网络不可用')});
+    });
+  });
+
+  $('updateDownloadBtn').addEventListener('click', function(){
+    if (updateBusy || !updateState || Number(updateState.available) !== 1) return;
+    updateBusy = true;
+    refreshButtonStates();
+    var el = $('updateStatus');
+    if (el) { el.className = 'update-status'; el.textContent = '正在下载更新包…'; }
+    ctl('update-download', 130000).then(function(out){
+      updateBusy = false;
+      var r = null;
+      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+      if (r && r.ok) {
+        toast('更新包已下载，请到模块页安装');
+        if (el) { el.className = 'update-status available'; el.textContent = (r.msg || '下载完成') + '：' + (r.path || r.name || ''); }
+      } else {
+        if (el) { el.className = 'update-status failed'; el.textContent = (r && r.msg) ? r.msg : '下载失败，请检查网络后重试'; }
+      }
+      refreshButtonStates();
+    }, function(err){
+      updateBusy = false;
+      if (el) { el.className = 'update-status failed'; el.textContent = '下载超时或失败：' + (err && err.message ? err.message : '请检查网络'); }
+      refreshButtonStates();
+    });
+  });
+
   try {
     if (window.ksu.enableEdgeToEdge) window.ksu.enableEdgeToEdge(true);
   } catch(e) {}
@@ -2539,6 +2629,7 @@
   drawTestChart();
   updateTestUi();
   refresh();
+  refreshUpdateStatus();
   refreshTestStatus();
   setInterval(function(){
     if (!document.hidden && !interacting) refresh();

@@ -26,6 +26,11 @@ daemon_recent.log
 daemon_exit
 test_load.pid
 test.log
+update.json
+update.info
+update.zip
+update.zip.part
+update.zip.url
 *.tmp
 # build output
 *.zip

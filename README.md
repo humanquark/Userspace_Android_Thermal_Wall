@@ -50,6 +50,7 @@
 - 提供烤机开始/停止、15 秒结果和可复制报告；曲线随墙、目标、增益、强度和时间联动。
 - “CPU 温区”“温控组件与参数”“诊断数据”可展开；诊断包含预检、状态、CPU trips、cooling、cpufreq、属性、负载和最近守护日志。
 - 诊断标题按检测到的设备族显示；右上角切换亮/暗主题。
+- “模块更新”卡片可检查 GitHub Release 最新版本；发现更高版本时可下载模块包到 `/sdcard/Download`，下载后需在 KernelSU/SukiSU 模块页手动安装并重启。
 
 ## 系统限制与冲突
 
@@ -77,6 +78,7 @@
 | `test.json`、`test.status` | 当前或上次烤机结果与采样 |
 | `preflight.json` | 开机只读预检快照；`preflight-live.json` 为运行期查看 |
 | `wall_manual`、`daemon_recent.log`、`startup_loop` | 手动确认、启动记录和保护标记 |
+| `update.json`、`update.info`、`update.zip` | 上次更新检查结果、待安装更新信息与下载的模块包 |
 
 ## 兼容性
 
