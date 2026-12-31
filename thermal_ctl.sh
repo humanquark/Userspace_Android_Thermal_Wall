@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.6.0-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.6.1-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
 #   set-interval <ms> | set-pid <target|knee|kp|ki|kd|floor|strength|time> <value>
@@ -318,9 +318,9 @@ update_net_download() {
 }
 
 # 语义化版本比较：输出 1（a>b）/0（相等）/-1（a<b）。
-# 支持 0.6.0-alpha、0.6.0-alpha.2、0.6.0 这类形式。
+# 支持 0.6.1-alpha、0.6.1-alpha.2、0.6.0 这类形式。
 update_ver_cmp() {
-    local a=$1 b=$2 ar="" br="" a1 a2 a3 b1 b2 b3 ak=9 an=0 bk=9 bn=0
+    local a=$1 b=$2 ar="" br="" a1 a2 a3 b1 b2 b3 ak=9 an=0 ad=0 bk=9 bn=0 bd=0
     case "$a" in v*|V*) a=${a#?} ;; esac
     case "$b" in v*|V*) b=${b#?} ;; esac
     a=${a%%+*}; b=${b%%+*}
@@ -339,21 +339,23 @@ update_ver_cmp() {
     if [ -z "$br" ]; then echo -1; return 0; fi
     case "$ar" in
         alpha) ak=0; an=0 ;;
-        alpha.*) ak=0; an=${ar#alpha.}; is_uint "$an" || an=0 ;;
+        alpha.*) ak=0; an=${ar#alpha.}; is_uint "$an" || an=0; ad=1 ;;
         beta) ak=1; an=0 ;;
-        beta.*) ak=1; an=${ar#beta.}; is_uint "$an" || an=0 ;;
+        beta.*) ak=1; an=${ar#beta.}; is_uint "$an" || an=0; ad=1 ;;
         rc) ak=2; an=0 ;;
-        rc.*) ak=2; an=${ar#rc.}; is_uint "$an" || an=0 ;;
+        rc.*) ak=2; an=${ar#rc.}; is_uint "$an" || an=0; ad=1 ;;
     esac
     case "$br" in
         alpha) bk=0; bn=0 ;;
-        alpha.*) bk=0; bn=${br#alpha.}; is_uint "$bn" || bn=0 ;;
+        alpha.*) bk=0; bn=${br#alpha.}; is_uint "$bn" || bn=0; bd=1 ;;
         beta) bk=1; bn=0 ;;
-        beta.*) bk=1; bn=${br#beta.}; is_uint "$bn" || bn=0 ;;
+        beta.*) bk=1; bn=${br#beta.}; is_uint "$bn" || bn=0; bd=1 ;;
         rc) bk=2; bn=0 ;;
-        rc.*) bk=2; bn=${br#rc.}; is_uint "$bn" || bn=0 ;;
+        rc.*) bk=2; bn=${br#rc.}; is_uint "$bn" || bn=0; bd=1 ;;
     esac
     if [ "$ak" -ne "$bk" ]; then [ "$ak" -gt "$bk" ] && echo 1 || echo -1; return 0; fi
+    # 同级别时 alpha < alpha.0 < alpha.1
+    if [ "$ad" -ne "$bd" ]; then [ "$ad" -gt "$bd" ] && echo 1 || echo -1; return 0; fi
     if [ "$an" -ne "$bn" ]; then [ "$an" -gt "$bn" ] && echo 1 || echo -1; return 0; fi
     echo 0
 }
@@ -388,6 +390,51 @@ update_first_object() {
     }'
 }
 
+# 取字段的 JSON 字符串值；兼容冒号/引号两侧的空白。
+update_first_field() {
+    printf '%s' "$1" | awk -v key="\"$2\"" '{
+        i=index($0,key); if (i==0) exit
+        rest=substr($0,i+length(key))
+        if (!sub(/^[ \t]*:[ \t]*"/,"",rest)) exit
+        j=index(rest,"\""); if (j>0) print substr(rest,1,j-1)
+        exit
+    }'
+}
+
+# 从 release 对象中选出第一个 .zip 资源，输出两行：URL 和 DIGEST。
+update_pick_zip_asset() {
+    printf '%s' "$1" | awk '
+    function fieldval(str, key,   i, rest, q) {
+        i=index(str, "\"" key "\"")
+        if (i==0) return ""
+        rest=substr(str, i+length(key)+2)
+        if (!sub(/^[ \t]*:[ \t]*"/, "", rest)) return ""
+        q=index(rest, "\"")
+        if (q==0) return ""
+        return substr(rest, 1, q-1)
+    }
+    {
+        s=$0; pos=0
+        while ((p=index(substr(s,pos+1), "browser_download_url"))>0) {
+            p+=pos
+            objStart=0
+            for (k=p; k>=1; k--) { if (substr(s,k,1)=="{") { objStart=k; break } }
+            objEnd=0
+            for (k=p; k<=length(s); k++) { if (substr(s,k,1)=="}") { objEnd=k; break } }
+            if (objStart>0 && objEnd>objStart) seg=substr(s,objStart,objEnd-objStart+1)
+            else seg=s
+            u=fieldval(seg, "browser_download_url")
+            if (u ~ /\.zip$/) {
+                print u
+                print fieldval(seg, "digest")
+                exit
+            }
+            pos=p+18
+        }
+        print ""; print ""
+    }'
+}
+
 update_check_emit() {
     local ok=$1 status=$2 cur=$3 latest=$4 avail=$5 dl=$6 name=$7 digest=$8 msg=$9
     local latest_j msg_j dl_j name_j digest_j json
@@ -418,21 +465,22 @@ update_download_emit() {
 }
 
 update_check() {
-    local body obj cur latest dl digest name cmp status msg avail=0
+    local body rc obj cur latest dl digest name cmp status msg avail=0
     cur=$VER
-    body=$(update_net_get "$UPDATE_API")
-    if [ -z "$body" ]; then
+    body=$(update_net_get "$UPDATE_API"); rc=$?
+    if [ "$rc" -ne 0 ] || [ -z "$body" ]; then
         update_check_emit false check_failed "$cur" "" 0 "" "" "" "网络请求失败或超时，请检查网络后重试"
         return 1
     fi
     obj=$(update_first_object "$body")
-    latest=$(printf '%s' "$obj" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    latest=$(update_first_field "$obj" tag_name)
     if [ -z "$latest" ]; then
         update_check_emit false check_failed "$cur" "" 0 "" "" "" "无法解析 Release 信息"
         return 1
     fi
-    dl=$(printf '%s' "$obj" | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.zip\)".*/\1/p' | head -n 1)
-    digest=$(printf '%s' "$obj" | sed -n 's/.*"digest"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    _asset=$(update_pick_zip_asset "$obj")
+    dl=$(printf '%s\n' "$_asset" | sed -n '1p')
+    digest=$(printf '%s\n' "$_asset" | sed -n '2p')
     name=""
     case "$dl" in
         *.zip) name=${dl##*/} ;;
@@ -463,6 +511,11 @@ update_check() {
 
 update_status() {
     if [ -s "$UPDATE_FILE" ]; then
+        _cur=$(update_first_field "$(cat "$UPDATE_FILE" 2>/dev/null)" current)
+        if [ -n "$_cur" ] && [ "$_cur" != "$VER" ]; then
+            printf '{"ok":false,"status":"not_checked","current":"%s","latest":"","available":0,"download_url":"","name":"","digest":"","msg":"版本已变化，请重新检查更新"}\n' "$VER"
+            return 0
+        fi
         cat "$UPDATE_FILE" 2>/dev/null
     else
         printf '{"ok":false,"status":"not_checked","current":"%s","latest":"","available":0,"download_url":"","name":"","digest":"","msg":"尚未检查更新"}\n' "$VER"
