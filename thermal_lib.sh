@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_lib.sh v0.6.2-alpha — daemon / ctl / self-test 共用的硬件发现代码
+# thermal_lib.sh v0.6.3-alpha — daemon / ctl / self-test 共用的硬件发现代码
 #
 # 目标：不再写死 cpu0/cpu6 与两簇。按内核实际暴露的 cpufreq policy 发现
 # 1..4 个 CPU 集群（欧加真常见 2/3/4 簇），按实际 thermal_zone 类型发现
@@ -446,8 +446,18 @@ tw_validate_clusters() {
     CL_COUNT=$_n
 }
 
+# 常规频率上限：允许用户用 ceilings 调低，但最高只到硬件最高的 90%。
+# 高性能模式（boost）则使用各集群硬件最高 100%，因此默认安装下开关有实际区别。
+tw_cap_normal_ceil() {
+    local _max=$1 _cap
+    tw_is_uint "$_max" || _max=0
+    _cap=$(( _max * 90 / 100 ))
+    OUT_CEIL=$_cap
+    return 0
+}
+
 # 读取 ceilings 文件：支持 0.4.2 的 SILVER_CEIL/PRIME_CEIL 和新的 CLUSTERn_CEIL。
-# 输出 CL_CEIL_i（配置值，未升级覆盖；缺失/非法/越界时取集群最大值）。
+# 输出 CL_CEIL_i（常规上限；缺失/非法取硬件 90%，超过硬件 90% 时按 90% 封顶）。
 tw_load_ceilings() {
     local _file=$1 _k _v _c0 _c1 _c2 _c3 _i _max _cfg _x
     _c0=""; _c1=""; _c2=""; _c3=""
@@ -468,6 +478,10 @@ tw_load_ceilings() {
         tw_is_uint "$_max" || _max=0
         if ! tw_is_uint "$_cfg" || [ "$_cfg" -le 0 ]; then _cfg=$_max; fi
         if [ "$_max" -gt 0 ] && [ "$_cfg" -gt "$_max" ]; then _cfg=$_max; fi
+        if [ "$_max" -gt 0 ]; then
+            tw_cap_normal_ceil "$_max"
+            [ "$_cfg" -gt "$OUT_CEIL" ] && _cfg=$OUT_CEIL
+        fi
         eval "_x=\$CL_MIN_$_i"
         tw_is_uint "$_x" || _x=0
         if [ "$_cfg" -lt "$_x" ]; then _cfg=$_x; fi
@@ -476,13 +490,14 @@ tw_load_ceilings() {
     done
 }
 
-# 首次生成 ceilings（尽量保留旧文件格式的前两个键，便于回退 0.4.2）
+# 首次生成 ceilings：默认写硬件最高 90%（尽量保留旧文件格式的前两个键，便于回退 0.4.2）
 tw_write_default_ceilings() {
     local _file=$1 _i _k; local _vals=""
     _i=0
     while [ "$_i" -lt "$CL_COUNT" ]; do
         eval "_k=\$CL_MAX_$_i"
         tw_is_uint "$_k" || _k=0
+        tw_cap_normal_ceil "$_k"; _k=$OUT_CEIL
         if [ "$_i" -eq 0 ]; then _vals="${_vals}SILVER_CEIL=$_k\n"
         elif [ "$_i" -eq 1 ]; then _vals="${_vals}PRIME_CEIL=$_k\n"
         else _vals="${_vals}CLUSTER${_i}_CEIL=$_k\n"

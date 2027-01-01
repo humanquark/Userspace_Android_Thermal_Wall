@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_test.sh v0.6.2-alpha — 内置固定 15 秒烤机自检
+# thermal_test.sh v0.6.3-alpha — 内置固定 15 秒烤机自检（独立测试墙，不调用 PID）
 #
 # 由 WebUI 的 test-start 在后台启动。
 # 固定满载观察 15 秒，期间持续采样温度/主频/有效上限：
@@ -23,7 +23,6 @@ DIR="$MODDIR"
 SYS=${TW_SYS:-/sys}
 . "$DIR/thermal_lib.sh"
 CFG="$DIR/config"
-ALGO_FILE="$DIR/algo"
 WALL_OFF_FILE="$DIR/wall_off"
 DAEMON_PID="$DIR/daemon.pid"
 TPID="$DIR/test.pid"
@@ -49,12 +48,6 @@ TIME_PERIOD_MS=2000000000
 
 WALL_C=95
 ORIGINAL_WALL_C=95
-RELEASE_C=85
-MARGIN_C=6
-KNEE_MARGIN_C=6
-ALGO="pid"
-TARGET_C=90
-KNEE_C=85
 START_C=0
 PEAK_C=0
 PEAK_MC=0
@@ -87,8 +80,6 @@ BOOST_CHECKED=0
 BOOST_REASON=""
 BOOST_ATTEMPTS_DONE=0
 BOOST_TEMP_C=0
-BOOST_TARGET_C=0
-BOOST_KNEE_C=0
 BOOST_MAX_JSON=""
 BOOST_ABS_JSON=""
 GOVERNOR_LOCKED=0
@@ -102,6 +93,7 @@ LAST_SAMPLE_MS=-1
 SAMPLE_COUNT=0
 POST_CONTROL_MAX_C=0
 OVER_WALL_AFTER_CONTROL=0
+LAST_TRIP_MS=-1000
 COMPLETE=1
 INTERRUPTED=0
 PRE_INTERRUPT=0
@@ -150,56 +142,19 @@ ms_diff() {
 }
 
 read_cfg() {
-    local w=95 r=85 m=6 km=6 k v
+    # 独立测试墙模式：只读取墙值，不读取 PID 目标、满频或算法参数。
+    local w=95 k v
     if [ -f "$CFG" ]; then
         while IFS='=' read -r k v; do
             case "$k" in
                 WALL_C) if is_uint "$v"; then norm_num "$v"; w=$OUT_NUM; fi ;;
-                RELEASE_C) if is_uint "$v"; then norm_num "$v"; r=$OUT_NUM; fi ;;
-                MARGIN_C) if is_uint "$v"; then norm_num "$v"; m=$OUT_NUM; fi ;;
-                KNEE_MARGIN_C) if is_uint "$v"; then norm_num "$v"; km=$OUT_NUM; fi ;;
             esac
         done < "$CFG"
     fi
     [ "$w" -lt 70 ] && w=70
     [ "$w" -gt 105 ] && w=105
-    [ "$r" -lt 40 ] && r=40
-    if [ "$r" -ge "$w" ]; then
-        r=$(( w - 10 ))
-        [ "$r" -lt 40 ] && r=40
-    fi
-    [ "$m" -lt 1 ] && m=1
-    [ "$m" -gt 10 ] && m=10
-    [ "$km" -lt 1 ] && km=1
-    [ "$km" -gt 20 ] && km=20
-    if [ "$km" -gt $(( w - m - 40 )) ]; then
-        km=$(( w - m - 40 ))
-        [ "$km" -lt 1 ] && km=1
-    fi
     ORIGINAL_WALL_C=$w
     WALL_C=$w
-    RELEASE_C=$r
-    MARGIN_C=$m
-    KNEE_MARGIN_C=$km
-}
-
-read_algo() {
-    local a=""
-    if [ -f "$ALGO_FILE" ]; then
-        IFS= read -r a < "$ALGO_FILE" 2>/dev/null
-    fi
-    case "$a" in
-        pid|legacy) ALGO=$a ;;
-        *) ALGO=pid ;;
-    esac
-    if [ "$ALGO" = "pid" ]; then
-        TARGET_C=$(( WALL_C - MARGIN_C ))
-        KNEE_C=$(( TARGET_C - KNEE_MARGIN_C ))
-    else
-        TARGET_C=$WALL_C
-        KNEE_C=$RELEASE_C
-    fi
-    [ "$KNEE_C" -lt 40 ] && KNEE_C=40
 }
 
 daemon_alive() {
@@ -352,8 +307,8 @@ cleanup() {
 }
 
 write_status() {
-    printf '{"running":true,"phase":"%s","elapsed_ms":%s,"temp_c":%s,"peak_c":%s,"wall":%s,"original_wall":%s,"target":%s,"knee":%s,"algo":"%s","max":[%s],"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"wall_reduced":%s,"test_mode":"%s","pid_active_during_test":%s,"kernel_trip_c":%s,"complete":%s,"interrupted":%s,"sample_count":%s,"samples":[%s]}\n' \
-        "$PHASE" "$ELAPSED_MS" "$(( T_MC / 1000 ))" "$PEAK_C" "$WALL_C" "$ORIGINAL_WALL_C" "$TARGET_C" "$KNEE_C" "$ALGO" "$MAX_JSON" \
+    printf '{"running":true,"phase":"%s","elapsed_ms":%s,"temp_c":%s,"peak_c":%s,"wall":%s,"original_wall":%s,"controller":"test_wall","max":[%s],"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"wall_reduced":%s,"test_mode":"%s","pid_active_during_test":%s,"kernel_trip_c":%s,"complete":%s,"interrupted":%s,"sample_count":%s,"samples":[%s]}\n' \
+        "$PHASE" "$ELAPSED_MS" "$(( T_MC / 1000 ))" "$PEAK_C" "$WALL_C" "$ORIGINAL_WALL_C" "$MAX_JSON" \
         "$CROSSED" "$CONTROL_MS" "$RECOVER_MS" "$FREQ_RELEASE_MS" "$BOOST_OK" "$BOOST_REASON" "$GOVERNOR_LOCKED" "$WALL_REDUCED" \
         "$TEST_MODE" "0" "$TRIP_C" "$COMPLETE" "$INTERRUPTED" "$SAMPLE_COUNT" "$S_JSON" > "$STATUS.tmp" 2>/dev/null && \
         mv -f "$STATUS.tmp" "$STATUS" 2>/dev/null
@@ -363,11 +318,11 @@ write_result() {
     local epoch=""
     epoch=$(date +%s 2>/dev/null)
     case "$epoch" in ''|*[!0-9]*) epoch=0 ;; esac
-    printf '{"running":false,"ts":%s,"verdict":"%s","reason":"%s","advice":"%s","wall":%s,"original_wall":%s,"target":%s,"knee":%s,"margin":%s,"knee_margin":%s,"algo":"%s","start_c":%s,"peak_c":%s,"final_c":%s,"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"recover_after_stop_ms":%s,"stop_ms":%s,"elapsed_ms":%s,"duration_target_ms":%s,"complete":%s,"interrupted":%s,"sample_count":%s,"daemon":%s,"already_min":%s,"safety_abort":%s,"cores":%s,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"test_mode":"%s","pid_active_during_test":%s,"boost_attempts":%s,"boost_temp":%s,"boost_target":%s,"boost_knee":%s,"boost_max":[%s],"boost_abs":[%s],"wall_reduced":%s,"wall_reduced_reason":"%s","kernel_trip_c":%s,"post_control_max_c":%s,"over_wall_after_control":%s,"verdict_scope":"%s","samples":[%s]}\n' \
-        "$epoch" "$VERDICT" "$REASON" "$ADVICE" "$WALL_C" "$ORIGINAL_WALL_C" "$TARGET_C" "$KNEE_C" "$MARGIN_C" "$KNEE_MARGIN_C" "$ALGO" \
+    printf '{"running":false,"ts":%s,"verdict":"%s","reason":"%s","advice":"%s","wall":%s,"original_wall":%s,"controller":"test_wall","start_c":%s,"peak_c":%s,"final_c":%s,"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"recover_after_stop_ms":%s,"stop_ms":%s,"elapsed_ms":%s,"duration_target_ms":%s,"complete":%s,"interrupted":%s,"sample_count":%s,"daemon":%s,"already_min":%s,"safety_abort":%s,"cores":%s,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"test_mode":"%s","pid_active_during_test":%s,"boost_attempts":%s,"boost_temp":%s,"boost_max":[%s],"boost_abs":[%s],"wall_reduced":%s,"wall_reduced_reason":"%s","kernel_trip_c":%s,"post_control_max_c":%s,"over_wall_after_control":%s,"verdict_scope":"%s","samples":[%s]}\n' \
+        "$epoch" "$VERDICT" "$REASON" "$ADVICE" "$WALL_C" "$ORIGINAL_WALL_C" \
         "$START_C" "$PEAK_C" "$FINAL_C" "$CROSSED" "$CONTROL_MS" "$RECOVER_MS" "$FREQ_RELEASE_MS" "$RECOVER_STOP_MS" "$STOP_MS" \
         "$ELAPSED_MS" "$TEST_MS" "$COMPLETE" "$INTERRUPTED" "$SAMPLE_COUNT" "$DAEMON_OK" "$ALREADY_MIN" "$SAFETY_ABORT" "$CORES" \
-        "$BOOST_OK" "$BOOST_REASON" "$GOVERNOR_LOCKED" "$TEST_MODE" "0" "$BOOST_ATTEMPTS_DONE" "$BOOST_TEMP_C" "$BOOST_TARGET_C" "$BOOST_KNEE_C" "$BOOST_MAX_JSON" "$BOOST_ABS_JSON" \
+        "$BOOST_OK" "$BOOST_REASON" "$GOVERNOR_LOCKED" "$TEST_MODE" "0" "$BOOST_ATTEMPTS_DONE" "$BOOST_TEMP_C" "$BOOST_MAX_JSON" "$BOOST_ABS_JSON" \
         "$WALL_REDUCED" "$WALL_REDUCED_REASON" "$TRIP_C" "$POST_CONTROL_MAX_C" "$OVER_WALL_AFTER_CONTROL" "$VERDICT_SCOPE" "$S_JSON" > "$RESULT.tmp" 2>/dev/null && \
         mv -f "$RESULT.tmp" "$RESULT" 2>/dev/null
 }
@@ -394,7 +349,6 @@ rm -f "$LOADPIDS" "$STATUS" "$STATUS.tmp" "$RESULT" "$RESULT.tmp" \
       "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
 
 read_cfg
-read_algo
 tw_discover_clusters
 tw_validate_clusters
 
@@ -437,8 +391,6 @@ DAEMON_OK=1
 # 自动提速检查：3 次采样，避免一次瞬时读数把模块判成系统锁频。
 # ------------------------------------------------------------
 BOOST_CHECKED=1
-BOOST_TARGET_C=$TARGET_C
-BOOST_KNEE_C=$KNEE_C
 printf 'independent\n' > "$TEST_BOOST_FILE" 2>/dev/null
 : > "$DIR/wake" 2>/dev/null
 PHASE="preparing"
@@ -472,16 +424,10 @@ else
     read_temp_max
     T_MC=$OUT_TMC
     BOOST_TEMP_C=$(( T_MC / 1000 ))
-    BOOST_TARGET_C=$TARGET_C
-    BOOST_KNEE_C=$KNEE_C
-    if [ "$ALGO" = "legacy" ]; then
-        _knee_mc=$(( RELEASE_C * 1000 ))
-    else
-        _knee_mc=$(( KNEE_C * 1000 ))
-    fi
-    if [ "$T_MC" -ge "$_knee_mc" ]; then
-        BOOST_REASON="module_thermal"
-        echo "test boost check: temperature >= controller knee; max lowering is module control" >> "$LOG"
+    _wall_mc=$(( WALL_C * 1000 ))
+    if [ "$T_MC" -ge "$_wall_mc" ]; then
+        BOOST_REASON="test_wall"
+        echo "test boost check: temperature >= test wall; max lowering is test wall control" >> "$LOG"
     elif all_powersave; then
         GOVERNOR_LOCKED=1
         BOOST_REASON="governor_locked"
@@ -494,7 +440,6 @@ else
             printf '70\n' > "$TEST_WALL_FILE" 2>/dev/null
             : > "$DIR/wake" 2>/dev/null
             WALL_C=70
-            read_algo
             WALL_MC=$(( WALL_C * 1000 ))
             echo "test boost check: repeated writeback stayed below hardware max; TEST WALL lowered to 70C" >> "$LOG"
             sleep 0.4
@@ -505,7 +450,7 @@ else
     fi
 fi
 
-echo "test started: original_wall=$ORIGINAL_WALL_C wall=$WALL_C target=$TARGET_C knee=$KNEE_C algo=$ALGO mode=independent pid_active=0 start=${START_C}C boost_ok=$BOOST_OK boost_reason=$BOOST_REASON wall_reduced=$WALL_REDUCED" >> "$LOG"
+echo "test started: original_wall=$ORIGINAL_WALL_C wall=$WALL_C controller=test_wall mode=independent pid_active=0 start=${START_C}C boost_ok=$BOOST_OK boost_reason=$BOOST_REASON wall_reduced=$WALL_REDUCED" >> "$LOG"
 
 if [ "$PRE_INTERRUPT" = 0 ]; then
     PHASE="heating"
@@ -525,7 +470,11 @@ if [ "$PRE_INTERRUPT" = 0 ]; then
     : > "$LOADPIDS" 2>/dev/null
     _i=0
     while [ "$_i" -lt "$CORES" ]; do
-        sh -c 'while :; do :; done' "$LOAD_MARK" &
+        if command -v nice >/dev/null 2>&1; then
+            nice -n 19 sh -c 'while :; do :; done' "$LOAD_MARK" &
+        else
+            sh -c 'while :; do :; done' "$LOAD_MARK" &
+        fi
         echo $! >> "$LOADPIDS"
         _i=$(( _i + 1 ))
     done
@@ -546,7 +495,6 @@ if [ "$PRE_INTERRUPT" = 0 ]; then
 
         read_cfg
         if [ "$WALL_REDUCED" = 1 ]; then WALL_C=70; fi
-        read_algo
         WALL_MC=$(( WALL_C * 1000 ))
 
         if ! read_temp_max; then
@@ -566,7 +514,11 @@ if [ "$PRE_INTERRUPT" = 0 ]; then
 
         _ok=0
         if read_cluster_snapshot; then _ok=1; fi
-        update_kernel_trip
+        # 内核 trip 是静态值，2 秒刷新一次，避免每个 100ms 采样都扫描全部 trip 文件。
+        if [ "$TRIP_C" = 0 ] || [ $(( ELAPSED_MS - LAST_TRIP_MS )) -ge 2000 ]; then
+            update_kernel_trip
+            LAST_TRIP_MS=$ELAPSED_MS
+        fi
         if [ $(( ELAPSED_MS - LAST_SAMPLE_MS )) -ge "$SAMPLE_EVERY_MS" ]; then
             append_sample
         fi

@@ -16,9 +16,9 @@ License: GPL-3.0 (see `LICENSE`)
 ## Features
 
 - Discovers 1–4 `cpufreq` clusters and CPU thermal zones. Supports OnePlus/OPPO/realme Snapdragon platforms and Redmi Note 12 Turbo.
-- PI control by default: the target sits 1°C below the wall and the hard-wall guard cuts output quickly by the over-temperature amount. A `legacy` linear controller remains available.
+- PI + slope damping by default: the target sits 1°C below the wall, and crossing the wall cuts output to zero with hysteresis release. A `legacy` linear controller remains available.
 - The top status badge turns this module's wall on or off. Disabling releases the module's max requests; system thermal protection remains active.
-- High-performance mode raises only this module's requests while the wall remains active. Sampling speeds up to 100ms near the wall.
+- The normal request ceiling is 90% of each cluster's hardware maximum (`ceilings` can customize lower); high-performance mode raises it to 100% while the wall stays active. Near-wall sampling speeds up to about 200ms.
 - The fixed 15-second burn-in can be stopped while retaining samples; the chart shows temperature, frequency, wall, kernel trip, and predicted output.
 - Boot preflight recognizes known Redmi zones and cooling; unknown zones or limiters enter safe mode.
 - Handles `disable` / `remove` immediately, cleans old residues, and detects and repairs a `powersave` governor lock (`no_auto_gov` disables automatic repair).
@@ -27,7 +27,8 @@ License: GPL-3.0 (see `LICENSE`)
 ## Control
 
 - Reads CPU junction zones only; battery, shell, and GPU temperatures are ignored.
-- PID baseline requests full frequency below the full-frequency threshold, falls from 100% to the configurable target baseline (default 70%), then to 0% at the hard wall, with a 7/8 rollback of positive integral. Both spacing values are configurable.
+- Control target = wall - margin (default 1°C). There is no fixed "full-frequency threshold" or target baseline: below the target the PI learns a sustainable frequency, and above it P/D reduces output with integral limits.
+- At the hard wall (raw temperature >= wall) output drops to zero and positive integral is rolled back by 7/8. The latch releases only 0.5°C below the wall to avoid frequency oscillation. Being 0.3°C below target clears negative integral so frequency recovers faster after load drops.
 - P/D/I use a 0–1000 millipercent scale with conditional anti-windup integration; defaults are 180/25/150.
 - Throttling strength defaults to 35 and ramp time to 250ms; strength scales P/D gains and each cluster maps to `[min, max/ceiling]`.
 - If `scaling_max_freq` becomes read-only, it retries once after a temporary `chmod 644`; normal writes do not repeatedly change permissions.
@@ -36,16 +37,16 @@ License: GPL-3.0 (see `LICENSE`)
 ## Burn-in self-test
 
 - Requires the daemon, an enabled wall, and usable clusters/zones. It runs a fixed 15-second full-load window and can be stopped manually; temperature never stops the load automatically.
-- PID is not used during the test: it applies min over the wall and releases it after recovery. If three ramp checks fail while temperature is below the full-frequency threshold, the test wall temporarily drops to 70°C.
+- PID is not used during the test, and target temperature, full-frequency threshold, and algorithm are not read: it simply applies min over the test wall and releases below it. If three ramp checks fail while temperature is below the test wall, the test wall temporarily drops to 70°C.
 - If every governor is `powersave`, it reports a governor lock and does not lower the test wall. Results are `pass`, `warn`, `fail`, `inconclusive`, `incomplete`, or `error`/`cancelled`.
-- Results go to `test.json` and live state to `test.status`, including samples and wall/frequency/interruption fields.
+- Results go to `test.json` and live state to `test.status`, including samples, test wall, frequency, and interruption fields, marked `controller=test_wall`, `test_mode=independent`, `pid_active_during_test=0`.
 
 ## WebUI
 
 - The top status badge controls the wall; manual off and safe-mode off are tracked separately.
 - The preflight notice shows the `preflight.json` reason, and a red section lists unknown zones, components, and limiters.
-- Cluster cards show current, effective, and requested maximum frequencies. Controls include high-performance mode, PID/linear selection, a 70–105°C wall, and 50–2000ms query rate.
-- Fine tuning exposes target and full-frequency temperatures plus restore defaults. Advanced settings adjust P/I/D, target baseline, throttling strength, and ramp time.
+- Cluster cards show current, effective (normal 90% / high-performance 100%), and requested maximum frequencies. Controls include high-performance mode, PID/linear selection, a 70–105°C wall, and 50–2000ms query rate.
+- Only two algorithms exist: PID (PI + slope damping) and legacy linear. Target temperature, P/I/D, throttling strength, and ramp time live in a single Advanced settings panel; there is no separate target/full-frequency panel.
 - Burn-in supports start/stop, 15-second results, and a copyable report. The chart follows wall, target, gains, strength, and timing.
 - CPU zones, thermal components/parameters, and diagnostic data expand on demand. Diagnostics include preflight, state, CPU trips, cooling, cpufreq, properties, load, and recent daemon logs.
 - Diagnostic headings follow the detected device family. Light/dark theme is in the top right; the page refreshes state every 5 seconds to reduce polling overhead.
@@ -70,7 +71,7 @@ License: GPL-3.0 (see `LICENSE`)
 | `config` | Wall, target, interval, PID, strength, and ramp parameters |
 | `algo` | `pid` or `legacy` |
 | `boost` / `wall_off` | High-performance mode / wall-off markers; off reason is recorded separately |
-| `ceilings` | Per-cluster maximum request limits |
+| `ceilings` | Per-cluster normal request ceilings (default 90% of hardware maximum, customizable lower) |
 | `device.info`, `zones.*` | Device and CPU-zone cache |
 | `state.json`, `*.log` | State snapshots and daemon/watchdog/burn-in logs |
 | `test.json`, `test.status` | Current or previous burn-in results and samples |
@@ -98,4 +99,4 @@ After the manager writes `disable` / `remove`, the daemon and watchdog stop cont
 
 - Real-device validation is mainly Ace 6 / SM8750; other devices may have different sensor names, cooling behavior, or vendor controls.
 - Chart prediction is a simplified thermal-model and PID estimate, not a vendor model or exact temperature. Temperature is CPU junction temperature.
-- High-performance mode cannot override system cooling/msm_performance or bypass the system safety wall.
+- The normal ceiling is 90% of hardware maximum and high-performance mode is 100%; neither can override system cooling/msm_performance or bypass the system safety wall. If high-performance is on but the effective maximum is still below the request, check system limits.

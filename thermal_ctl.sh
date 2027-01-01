@@ -1,8 +1,8 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.6.2-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.6.3-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
-#   set-interval <ms> | set-pid <target|knee|kp|ki|kd|floor|strength|time> <value>
+#   set-interval <ms> | set-pid <target|kp|ki|kd|strength|time> <value>
 #   set-strength <0..100>（兼容别名） | reset-pid | reset-temps | repair-governor | set-autogov <on|off>
 #   set-wall <on|off> | set-unlock <on|off>（兼容别名，控制 boost）
 #   test-start | test-status | test-stop | components | log | diagnostics
@@ -65,13 +65,11 @@ TRIP_CACHE="$DIR/trip.cache"
 MIN_WALL=70
 MAX_WALL=105
 DEFAULT_MARGIN_C=1
-DEFAULT_KNEE_MARGIN_C=6
 DEFAULT_STRENGTH=35
 DEFAULT_TIME_MS=250
 DEFAULT_KP=180
 DEFAULT_KI=25
 DEFAULT_KD=150
-DEFAULT_FLOOR=700
 DEFAULT_INTERVAL_MS=1000
 MIN_INTERVAL_MS=50
 MAX_INTERVAL_MS=2000
@@ -79,18 +77,15 @@ UPDATE_TIMEOUT=15
 
 WALL_C=95
 RELEASE_C=85
-TARGET_C=90
-KNEE_C=85
+TARGET_C=94
 INTERVAL=1
 INTERVAL_MS=$DEFAULT_INTERVAL_MS
 MARGIN_C=$DEFAULT_MARGIN_C
-KNEE_MARGIN_C=$DEFAULT_KNEE_MARGIN_C
 STRENGTH=$DEFAULT_STRENGTH
 TIME_MS=$DEFAULT_TIME_MS
 KP=$DEFAULT_KP
 KI=$DEFAULT_KI
 KD=$DEFAULT_KD
-FLOOR=$DEFAULT_FLOOR
 ALGO="pid"
 BOOST=0
 WALL_OFF=0
@@ -184,8 +179,8 @@ to_c() {
 }
 
 load_cfg() {
-    local w=95 r=85 i=1 m=$DEFAULT_MARGIN_C km=$DEFAULT_KNEE_MARGIN_C k v ms="" s=$DEFAULT_STRENGTH
-    local tm=$DEFAULT_TIME_MS kp=$DEFAULT_KP ki=$DEFAULT_KI kd=$DEFAULT_KD fl=$DEFAULT_FLOOR
+    local w=95 r=85 i=1 m=$DEFAULT_MARGIN_C k v ms="" s=$DEFAULT_STRENGTH
+    local tm=$DEFAULT_TIME_MS kp=$DEFAULT_KP ki=$DEFAULT_KI kd=$DEFAULT_KD
     if [ -f "$CFG" ]; then
         while IFS='=' read -r k v; do
             case "$k" in
@@ -194,13 +189,11 @@ load_cfg() {
                 INTERVAL)  if is_uint "$v"; then norm_num "$v"; i=$OUT_NUM; fi ;;
                 INTERVAL_MS) if is_uint "$v"; then norm_num "$v"; ms=$OUT_NUM; fi ;;
                 MARGIN_C)  if is_uint "$v"; then norm_num "$v"; m=$OUT_NUM; fi ;;
-                KNEE_MARGIN_C) if is_uint "$v"; then norm_num "$v"; km=$OUT_NUM; fi ;;
                 STRENGTH)  if is_uint "$v"; then norm_num "$v"; s=$OUT_NUM; fi ;;
                 TIME_MS)   if is_uint "$v"; then norm_num "$v"; tm=$OUT_NUM; fi ;;
                 KP)        if is_uint "$v"; then norm_num "$v"; kp=$OUT_NUM; fi ;;
                 KI)        if is_uint "$v"; then norm_num "$v"; ki=$OUT_NUM; fi ;;
                 KD)        if is_uint "$v"; then norm_num "$v"; kd=$OUT_NUM; fi ;;
-                FLOOR)     if is_uint "$v"; then norm_num "$v"; fl=$OUT_NUM; fi ;;
             esac
         done < "$CFG"
     fi
@@ -220,12 +213,6 @@ load_cfg() {
     [ "$ms" -gt "$MAX_INTERVAL_MS" ] && ms=$MAX_INTERVAL_MS
     [ "$m" -lt 1 ] && m=1
     [ "$m" -gt 10 ] && m=10
-    [ "$km" -lt 1 ] && km=1
-    [ "$km" -gt 20 ] && km=20
-    if [ "$km" -gt $(( w - m - 40 )) ]; then
-        km=$(( w - m - 40 ))
-        [ "$km" -lt 1 ] && km=1
-    fi
     [ "$s" -lt 0 ] && s=0
     [ "$s" -gt 100 ] && s=100
     [ "$tm" -lt 0 ] && tm=0
@@ -236,26 +223,22 @@ load_cfg() {
     [ "$ki" -gt 200 ] && ki=200
     [ "$kd" -lt 0 ] && kd=0
     [ "$kd" -gt 200 ] && kd=200
-    [ "$fl" -lt 0 ] && fl=0
-    [ "$fl" -gt 1000 ] && fl=1000
     WALL_C=$w
     RELEASE_C=$r
     INTERVAL=$(( (ms + 999) / 1000 ))
     [ "$INTERVAL" -lt 1 ] && INTERVAL=1
     INTERVAL_MS=$ms
     MARGIN_C=$m
-    KNEE_MARGIN_C=$km
     STRENGTH=$s
     TIME_MS=$tm
     KP=$kp
     KI=$ki
     KD=$kd
-    FLOOR=$fl
 }
 
 write_cfg() {
-    if printf 'WALL_C=%s\nRELEASE_C=%s\nINTERVAL=%s\nINTERVAL_MS=%s\nMARGIN_C=%s\nKNEE_MARGIN_C=%s\nSTRENGTH=%s\nTIME_MS=%s\nKP=%s\nKI=%s\nKD=%s\nFLOOR=%s\n' \
-        "$WALL_C" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$MARGIN_C" "$KNEE_MARGIN_C" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" "$FLOOR" > "$CFG.tmp" 2>/dev/null && \
+    if printf 'WALL_C=%s\nRELEASE_C=%s\nINTERVAL=%s\nINTERVAL_MS=%s\nMARGIN_C=%s\nSTRENGTH=%s\nTIME_MS=%s\nKP=%s\nKI=%s\nKD=%s\n' \
+        "$WALL_C" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$MARGIN_C" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" > "$CFG.tmp" 2>/dev/null && \
         mv -f "$CFG.tmp" "$CFG" 2>/dev/null; then
         : > "$WAKE_FILE" 2>/dev/null
         return 0
@@ -1016,8 +999,6 @@ target_temp() {
     else
         TARGET_C=$WALL_C
     fi
-    KNEE_C=$(( TARGET_C - KNEE_MARGIN_C ))
-    [ "$KNEE_C" -lt 40 ] && KNEE_C=40
 }
 
 pid_alive() {
@@ -1261,8 +1242,8 @@ status)
     [ "$WATCHDOG_LOOP" = 1 ] && _loop=1
     _state_out="$state"
     if [ "$WALL_OFF" = 1 ] && [ "$_manual" = 0 ] && [ "$_user_off" = 0 ]; then _state_out="manual"; fi
-    printf '{"ts":%s,"version":"%s","wall":%s,"wall_min":%s,"wall_max":%s,"release":%s,"interval":%s,"interval_ms":%s,"strength":%s,"time_ms":%s,"kp":%s,"ki":%s,"kd":%s,"floor":%s,"algo":"%s","margin":%s,"target":%s,"knee":%s,"knee_margin":%s,"test_boost":%s,"test_wall":%s,"effective_wall":%s,"effective_target":%s,"boost":%s,"wall_off":%s,"manual_enabled":%s,"off_reason":"%s","user_off":%s,"preflight":{"safe":%s,"reason":"%s","detail":"%s","ts":%s,"profile":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s"},"startup_loop":%s,"daemon_exit":"%s","external_thermal":%s,"cpu_limit_detected":%s,"daemon":%s,"watchdog":%s,"sensor":%s,"sensor_kind":"%s","cool":%s,"cpu_temp":%s,"kernel_trip_c":%s,"kernel_trip_kind":"%s","kernel_trip_zone":"%s","kernel_trip_index":"%s","state":"%s","governor":"%s","governor_locked":%s,"auto_gov":%s,"device":{"soc":"%s","model":"%s","vendor":"%s","brand":"%s"},"props":{"soc":"%s","manufacturer":"%s","brand":"%s","model":"%s","incremental":"%s"},"clusters":[%s],"zones":[%s]}\n' \
-        "$now" "$VER" "$WALL_C" "$MIN_WALL" "$MAX_WALL" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" "$FLOOR" "$ALGO" "$MARGIN_C" "$TARGET_C" "$KNEE_C" "$KNEE_MARGIN_C" "$TEST_BOOST" "$TEST_WALL" "$_eff_wall" "$_eff_target" "$BOOST" "$WALL_OFF" "$_manual" "$_off_reason" "$_user_off" "$PREFLIGHT_SAFE" "$PREFLIGHT_REASON" "$PREFLIGHT_DETAIL" "$LAST_PREFLIGHT" "$PREFLIGHT_PROFILE" "$PREFLIGHT_UNEXPECTED_ZONES" "$PREFLIGHT_UNEXPECTED_COOLING" "$PREFLIGHT_UNEXPECTED_LIMITERS" "$PREFLIGHT_WARNINGS" "$_loop" "$DAEMON_EXIT_REASON" "$PROC_EXTERNAL" "$CUR_OVER_REQUEST" "$daemon" "$wd" "$_valid" "$CPU_ZONE_KIND" "$cool" "$tc" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" "$_state_out" "$_gov_first" "$_gov_lock" "$_auto_gov" "$DEV_SOC" "$DEV_MODEL" "$DEV_VENDOR" "$DEV_BRAND" "$PROP_SOC" "$PROP_MANUFACTURER" "$PROP_BRAND" "$PROP_MODEL" "$PROP_INCREMENTAL" "$cjson" "$zjson"
+    printf '{"ts":%s,"version":"%s","wall":%s,"wall_min":%s,"wall_max":%s,"release":%s,"interval":%s,"interval_ms":%s,"strength":%s,"time_ms":%s,"kp":%s,"ki":%s,"kd":%s,"algo":"%s","margin":%s,"target":%s,"test_boost":%s,"test_wall":%s,"effective_wall":%s,"effective_target":%s,"boost":%s,"wall_off":%s,"manual_enabled":%s,"off_reason":"%s","user_off":%s,"preflight":{"safe":%s,"reason":"%s","detail":"%s","ts":%s,"profile":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s"},"startup_loop":%s,"daemon_exit":"%s","external_thermal":%s,"cpu_limit_detected":%s,"daemon":%s,"watchdog":%s,"sensor":%s,"sensor_kind":"%s","cool":%s,"cpu_temp":%s,"kernel_trip_c":%s,"kernel_trip_kind":"%s","kernel_trip_zone":"%s","kernel_trip_index":"%s","state":"%s","governor":"%s","governor_locked":%s,"auto_gov":%s,"device":{"soc":"%s","model":"%s","vendor":"%s","brand":"%s"},"props":{"soc":"%s","manufacturer":"%s","brand":"%s","model":"%s","incremental":"%s"},"clusters":[%s],"zones":[%s]}\n' \
+        "$now" "$VER" "$WALL_C" "$MIN_WALL" "$MAX_WALL" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" "$ALGO" "$MARGIN_C" "$TARGET_C" "$TEST_BOOST" "$TEST_WALL" "$_eff_wall" "$_eff_target" "$BOOST" "$WALL_OFF" "$_manual" "$_off_reason" "$_user_off" "$PREFLIGHT_SAFE" "$PREFLIGHT_REASON" "$PREFLIGHT_DETAIL" "$LAST_PREFLIGHT" "$PREFLIGHT_PROFILE" "$PREFLIGHT_UNEXPECTED_ZONES" "$PREFLIGHT_UNEXPECTED_COOLING" "$PREFLIGHT_UNEXPECTED_LIMITERS" "$PREFLIGHT_WARNINGS" "$_loop" "$DAEMON_EXIT_REASON" "$PROC_EXTERNAL" "$CUR_OVER_REQUEST" "$daemon" "$wd" "$_valid" "$CPU_ZONE_KIND" "$cool" "$tc" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" "$_state_out" "$_gov_first" "$_gov_lock" "$_auto_gov" "$DEV_SOC" "$DEV_MODEL" "$DEV_VENDOR" "$DEV_BRAND" "$PROP_SOC" "$PROP_MANUFACTURER" "$PROP_BRAND" "$PROP_MODEL" "$PROP_INCREMENTAL" "$cjson" "$zjson"
     ;;
 
 set)
@@ -1347,24 +1328,6 @@ set-pid)
                 exit 0
             fi
             MARGIN_C=$(( WALL_C - val ))
-            if [ "$val" -le 40 ]; then
-                KNEE_MARGIN_C=1
-            elif [ "$KNEE_MARGIN_C" -gt $(( val - 40 )) ]; then
-                KNEE_MARGIN_C=$(( val - 40 ))
-                [ "$KNEE_MARGIN_C" -lt 1 ] && KNEE_MARGIN_C=1
-            fi
-            ;;
-        knee)
-            _target=$(( WALL_C - MARGIN_C ))
-            _kmin=40
-            [ $(( _target - 20 )) -gt 40 ] && _kmin=$(( _target - 20 ))
-            _kmax=$(( _target - 1 ))
-            if [ "$_kmin" -gt "$_kmax" ]; then _kmin=$_kmax; fi
-            if [ "$val" -lt "$_kmin" ] || [ "$val" -gt "$_kmax" ]; then
-                printf '{"ok":false,"err":"out_of_range","min":%s,"max":%s}\n' "$_kmin" "$_kmax"
-                exit 0
-            fi
-            KNEE_MARGIN_C=$(( _target - val ))
             ;;
         kp)
             if [ "$val" -gt 300 ]; then echo '{"ok":false,"err":"out_of_range","min":0,"max":300}'; exit 0; fi
@@ -1378,10 +1341,6 @@ set-pid)
             if [ "$val" -gt 200 ]; then echo '{"ok":false,"err":"out_of_range","min":0,"max":200}'; exit 0; fi
             KD=$val
             ;;
-        floor)
-            if [ "$val" -gt 1000 ]; then echo '{"ok":false,"err":"out_of_range","min":0,"max":1000}'; exit 0; fi
-            FLOOR=$val
-            ;;
         strength)
             if [ "$val" -gt 100 ]; then echo '{"ok":false,"err":"out_of_range","min":0,"max":100}'; exit 0; fi
             STRENGTH=$val
@@ -1390,14 +1349,18 @@ set-pid)
             if [ "$val" -gt 2000 ]; then echo '{"ok":false,"err":"out_of_range","min":0,"max":2000}'; exit 0; fi
             TIME_MS=$val
             ;;
+        knee|floor)
+            echo '{"ok":false,"err":"retired_param"}'
+            exit 0
+            ;;
         *)
             echo '{"ok":false,"err":"bad_pid_key"}'
             exit 0
             ;;
     esac
     if write_cfg; then
-        printf '{"ok":true,"target":%s,"margin":%s,"knee":%s,"knee_margin":%s,"kp":%s,"ki":%s,"kd":%s,"floor":%s,"strength":%s,"time_ms":%s}\n' \
-            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$(( WALL_C - MARGIN_C - KNEE_MARGIN_C ))" "$KNEE_MARGIN_C" "$KP" "$KI" "$KD" "$FLOOR" "$STRENGTH" "$TIME_MS"
+        printf '{"ok":true,"target":%s,"margin":%s,"kp":%s,"ki":%s,"kd":%s,"strength":%s,"time_ms":%s}\n' \
+            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$KP" "$KI" "$KD" "$STRENGTH" "$TIME_MS"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1405,16 +1368,14 @@ set-pid)
 
 reset-pid)
     MARGIN_C=$DEFAULT_MARGIN_C
-    KNEE_MARGIN_C=$DEFAULT_KNEE_MARGIN_C
     KP=$DEFAULT_KP
     KI=$DEFAULT_KI
     KD=$DEFAULT_KD
-    FLOOR=$DEFAULT_FLOOR
     STRENGTH=$DEFAULT_STRENGTH
     TIME_MS=$DEFAULT_TIME_MS
     if write_cfg; then
-        printf '{"ok":true,"target":%s,"margin":%s,"knee":%s,"knee_margin":%s,"kp":%s,"ki":%s,"kd":%s,"floor":%s,"strength":%s,"time_ms":%s}\n' \
-            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$(( WALL_C - MARGIN_C - KNEE_MARGIN_C ))" "$KNEE_MARGIN_C" "$KP" "$KI" "$KD" "$FLOOR" "$STRENGTH" "$TIME_MS"
+        printf '{"ok":true,"target":%s,"margin":%s,"kp":%s,"ki":%s,"kd":%s,"strength":%s,"time_ms":%s}\n' \
+            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$KP" "$KI" "$KD" "$STRENGTH" "$TIME_MS"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1422,10 +1383,9 @@ reset-pid)
 
 reset-temps)
     MARGIN_C=$DEFAULT_MARGIN_C
-    KNEE_MARGIN_C=$DEFAULT_KNEE_MARGIN_C
     if write_cfg; then
-        printf '{"ok":true,"target":%s,"margin":%s,"knee":%s,"knee_margin":%s}\n' \
-            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$(( WALL_C - MARGIN_C - KNEE_MARGIN_C ))" "$KNEE_MARGIN_C"
+        printf '{"ok":true,"target":%s,"margin":%s}\n' \
+            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1600,8 +1560,8 @@ test-stop)
     if [ "$was" = 1 ] && [ ! -s "$TEST_RESULT" ]; then
         _epoch=$(date +%s 2>/dev/null)
         case "$_epoch" in ''|*[!0-9]*) _epoch=0 ;; esac
-        printf '{"running":false,"ts":%s,"verdict":"cancelled","reason":"用户停止测试","advice":"如需验证请重新开始测试。","wall":%s,"target":%s,"margin":%s,"algo":"%s","start_c":0,"peak_c":0,"crossed":0,"control_ms":-1,"recover_ms":-1,"recover_after_stop_ms":-1,"stop_ms":-1,"elapsed_ms":0,"daemon":0,"already_min":0,"safety_abort":0,"cores":0}\n' \
-            "$_epoch" "$WALL_C" "$TARGET_C" "$MARGIN_C" "$ALGO" > "$TEST_RESULT.tmp" 2>/dev/null && \
+        printf '{"running":false,"ts":%s,"verdict":"cancelled","reason":"用户停止测试","advice":"如需验证请重新开始测试。","wall":%s,"controller":"test_wall","test_mode":"independent","pid_active_during_test":0,"start_c":0,"peak_c":0,"crossed":0,"control_ms":-1,"recover_ms":-1,"recover_after_stop_ms":-1,"stop_ms":-1,"elapsed_ms":0,"daemon":0,"already_min":0,"safety_abort":0,"cores":0}\n' \
+            "$_epoch" "$WALL_C" > "$TEST_RESULT.tmp" 2>/dev/null && \
             mv -f "$TEST_RESULT.tmp" "$TEST_RESULT" 2>/dev/null
     fi
     printf '{"ok":true,"stopped":%s}\n' "$was"
@@ -1626,7 +1586,7 @@ test-status)
 components)
     scan_external_thermal
     echo "=== 用户态安卓温控墙 v$VER ==="
-    echo "wall=$WALL_C release=$RELEASE_C margin=$MARGIN_C target=$TARGET_C strength=$STRENGTH time_ms=$TIME_MS kp=$KP ki=$KI kd=$KD floor=$FLOOR algo=$ALGO boost=$BOOST wall_off=$WALL_OFF interval_ms=$INTERVAL_MS test_boost=$TEST_BOOST test_wall=$TEST_WALL"
+    echo "wall=$WALL_C release=$RELEASE_C margin=$MARGIN_C target=$TARGET_C strength=$STRENGTH time_ms=$TIME_MS kp=$KP ki=$KI kd=$KD algo=$ALGO boost=$BOOST wall_off=$WALL_OFF interval_ms=$INTERVAL_MS test_boost=$TEST_BOOST test_wall=$TEST_WALL"
     echo "manual_enabled=$([ -e "$MANUAL_FILE" ] && echo 1 || echo 0) preflight_safe=$PREFLIGHT_SAFE preflight_reason=$PREFLIGHT_REASON startup_loop=$WATCHDOG_LOOP daemon_exit=$DAEMON_EXIT_REASON external_thermal=$PROC_EXTERNAL cpu_limit_detected=$CUR_OVER_REQUEST"
     echo "device=$DEV_SOC model=$DEV_MODEL vendor=$DEV_VENDOR brand=$DEV_BRAND clusters=$CL_COUNT zone_kind=$CPU_ZONE_KIND"
     echo "props: soc=$PROP_SOC manufacturer=$PROP_MANUFACTURER brand=$PROP_BRAND model=$PROP_MODEL incremental=$PROP_INCREMENTAL"
@@ -1927,6 +1887,6 @@ log)
     ;;
 
 *)
-    echo "usage: thermal_ctl.sh status|set <wall>|set-algo <pid|legacy>|set-boost <on|off>|set-wall <on|off>|set-interval <ms>|set-pid <target|knee|kp|ki|kd|floor|strength|time> <value>|reset-pid|reset-temps|repair-governor|set-autogov <on|off>|set-strength <0..100>|test-start|test-status|test-stop|components|log|diagnostics"
+    echo "usage: thermal_ctl.sh status|set <wall>|set-algo <pid|legacy>|set-boost <on|off>|set-wall <on|off>|set-interval <ms>|set-pid <target|kp|ki|kd|strength|time> <value>|reset-pid|reset-temps|repair-governor|set-autogov <on|off>|set-strength <0..100>|test-start|test-status|test-stop|components|log|diagnostics"
     ;;
 esac

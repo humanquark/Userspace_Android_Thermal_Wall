@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# userspace thermal wall service v0.6.2-alpha — 开机启动看门狗
+# userspace thermal wall service v0.6.3-alpha — 开机启动看门狗
 
 PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin:$PATH
 export PATH
@@ -215,6 +215,70 @@ if [ ! -f "$DIR/.v062" ]; then
         fi
     fi
     : > "$DIR/.v062" 2>/dev/null
+fi
+
+# 0.6.3：PID 不再使用“满频温度”(KNEE_MARGIN_C) 和“目标处基准输出”(FLOOR)。
+# 先保留旧版本迁移链（它们处理的是 MARGIN_C/KP/KI/KD 等仍有效的参数），
+# 再清理这两个已退役键；旧版本升级时不会因为残留键影响新默认行为。
+if [ -f "$DIR/config" ]; then
+    _had_retired=$(grep -cE '^(KNEE_MARGIN_C|FLOOR)=' "$DIR/config" 2>/dev/null)
+    case "$_had_retired" in ''|*[!0-9]*) _had_retired=0 ;; esac
+    if [ "$_had_retired" -gt 0 ]; then
+        while IFS='=' read -r _k _v; do
+            [ -n "$_k" ] || continue
+            case "$_k" in
+                KNEE_MARGIN_C|FLOOR) continue ;;
+            esac
+            printf '%s=%s\n' "$_k" "$_v"
+        done < "$DIR/config" > "$DIR/config.tmp" 2>/dev/null
+        if [ -s "$DIR/config.tmp" ]; then
+            mv -f "$DIR/config.tmp" "$DIR/config" 2>/dev/null
+            log_now "config cleanup: removed retired KNEE_MARGIN_C/FLOOR keys"
+        else
+            rm -f "$DIR/config.tmp" 2>/dev/null
+        fi
+    fi
+fi
+
+# 0.6.3：常规频率上限改为硬件最高的 90%（保留用户自定义的更低 ceilings）。
+# 旧版默认 ceilings 等于硬件最高（如 0.6.2），升级后一次性降到 90%；
+# 仅当某集群旧值等于/高于硬件最高时替换，用户已自定义更低值的集群保持不动。
+if [ -f "$DIR/ceilings" ] && [ ! -f "$DIR/.v063ceil" ]; then
+    CL_COUNT=0
+    tw_discover_clusters
+    tw_validate_clusters
+    if [ "$CL_COUNT" -gt 0 ]; then
+        : > "$DIR/ceilings.tmp" 2>/dev/null
+        while IFS='=' read -r _k _v; do
+            [ -n "$_k" ] || continue
+            case "$_k" in
+                SILVER_CEIL|CLUSTER0_CEIL) _idx=0 ;;
+                PRIME_CEIL|CLUSTER1_CEIL)  _idx=1 ;;
+                CLUSTER2_CEIL)             _idx=2 ;;
+                CLUSTER3_CEIL)             _idx=3 ;;
+                *) printf '%s=%s\n' "$_k" "$_v" >> "$DIR/ceilings.tmp" 2>/dev/null; continue ;;
+            esac
+            eval "_max=\$CL_MAX_$_idx"
+            eval "_min=\$CL_MIN_$_idx"
+            tw_is_uint "$_max" || _max=0
+            tw_is_uint "$_v" || _v=0
+            if [ "$_max" -gt 0 ]; then
+                tw_cap_normal_ceil "$_max"; _def=$OUT_CEIL
+                if [ "$_v" -le 0 ] || [ "$_v" -ge "$_max" ]; then _v=$_def; fi
+                if [ "$_v" -gt "$_def" ]; then _v=$_def; fi
+                tw_is_uint "$_min" || _min=0
+                [ "$_v" -lt "$_min" ] && _v=$_min
+            fi
+            printf '%s=%s\n' "$_k" "$_v" >> "$DIR/ceilings.tmp" 2>/dev/null
+        done < "$DIR/ceilings"
+        if [ -s "$DIR/ceilings.tmp" ]; then
+            mv -f "$DIR/ceilings.tmp" "$DIR/ceilings" 2>/dev/null
+            log_now "ceilings migrated: normal ceiling capped at 90% of hardware max"
+        else
+            rm -f "$DIR/ceilings.tmp" 2>/dev/null
+        fi
+    fi
+    : > "$DIR/.v063ceil" 2>/dev/null
 fi
 
 # 4) 启动看门狗，由它拉起并看护 daemon
