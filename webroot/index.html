@@ -2046,7 +2046,7 @@
       if (rel >= wall) rel = Math.max(40, wall - 10);
       pred = buildPrediction(samples, {
         wall:wall, margin:margin, release:rel, strength:strength, time:timeMs, kp:kp, ki:ki, kd:kd,
-        algo:algo, boost:true
+        algo:algo, boost:boostOn
       }, main);
     }
     if (pred) {

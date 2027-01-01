@@ -269,6 +269,8 @@ if [ -f "$DIR/ceilings" ] && [ ! -f "$DIR/.v063ceil" ]; then
             log_now "ceilings migrated: normal ceiling capped at 90% of hardware max"
         else
             rm -f "$DIR/ceilings.tmp" 2>/dev/null
+            tw_write_default_ceilings "$DIR/ceilings"
+            log_now "ceilings regenerated: default normal ceiling = 90% of hardware max"
         fi
     fi
     : > "$DIR/.v063ceil" 2>/dev/null

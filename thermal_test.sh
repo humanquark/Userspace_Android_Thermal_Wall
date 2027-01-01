@@ -679,8 +679,6 @@ if [ "$WALL_REDUCED" = 1 ]; then
         VERDICT_SCOPE="reduced_wall_70"
         REASON="系统锁频使自动提速无效，测试墙临时降到 70℃；${REASON}"
     fi
-elif [ "$BOOST_OK" = 0 ] && [ "$BOOST_REASON" = "module_thermal" ]; then
-    VERDICT_SCOPE="user_wall"
 fi
 if [ -z "$VERDICT_SCOPE" ]; then VERDICT_SCOPE="user_wall"; fi
 
