@@ -107,7 +107,7 @@ rm -f "$PIDFILE" "$WDPID" "$STOP" "$DIR/state.json" "$DIR/daemon.log" \
       "$DIR/unlock" "$DIR/boost" "$DIR/wall_off" "$DIR/wall_off_user" "$DIR/wall_off_reason" \
       "$DIR/wall_manual" "$DIR/algo" "$DIR/device.info" "$DIR/config" "$DIR/ceilings" \
       "$DIR/zones.list" "$DIR/zones.kind" "$DIR/wake" "$DIR/test_boost" "$DIR/test_wall" \
-      "$DIR/.v045" "$DIR/.v0507" "$DIR/.v0508" "$DIR/preflight.json" "$DIR/preflight-live.json" \
+      "$DIR/.v045" "$DIR/.v0507" "$DIR/.v0508" "$DIR/.v062" "$DIR/.v063ceil" "$DIR/preflight.json" "$DIR/preflight-live.json" \
       "$DIR/preflight.json.tmp" "$DIR/preflight-live.json.tmp" "$DIR/preflight.stderr" "$DIR/startup_loop" \
       "$DIR/daemon_recent.log" "$DIR/daemon_exit" "$DIR/web_server.sh" "$DIR/web_server.pid" \
       "$DIR/status.json" "$DIR/state.json.tmp" "$DIR/.preflight_ps.tmp" \

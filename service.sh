@@ -142,22 +142,17 @@ if [ ! -f "$DIR/.v045" ]; then
     : > "$DIR/.v045" 2>/dev/null
 fi
 
-# 旧版 0.5.0 配置：三数值间距改为 墙-5 / 目标-5 满频。旧配置缺 KNEE_MARGIN_C 时
-# 补上；旧默认 MARGIN_C=1 迁移为 5，其它用户自定义值保留。
+# 旧版 0.5.0 配置：默认 MARGIN_C=1 迁移为 5（其它用户自定义值保留）。
+# 0.6.3 已退役 KNEE_MARGIN_C，不再向配置补写该键。
 if [ ! -f "$DIR/.v0507" ]; then
     if [ -f "$DIR/config" ]; then
         _old_m=$(sed -n 's/^MARGIN_C=//p' "$DIR/config" 2>/dev/null | head -n 1)
-        _has_knee=$(grep -c '^KNEE_MARGIN_C=' "$DIR/config" 2>/dev/null)
-        case "$_has_knee" in ''|*[!0-9]*) _has_knee=0 ;; esac
-        if [ "$_has_knee" -eq 0 ] || [ "$_old_m" = "1" ]; then
+        if [ "$_old_m" = "1" ]; then
             while IFS='=' read -r _k _v; do
                 [ -n "$_k" ] || continue
-                if [ "$_k" = "MARGIN_C" ] && [ "$_old_m" = "1" ]; then _v=5; fi
+                if [ "$_k" = "MARGIN_C" ]; then _v=5; fi
                 printf '%s=%s\n' "$_k" "$_v"
             done < "$DIR/config" > "$DIR/config.tmp" 2>/dev/null
-            if [ "$_has_knee" -eq 0 ]; then
-                printf 'KNEE_MARGIN_C=5\n' >> "$DIR/config.tmp" 2>/dev/null
-            fi
             mv -f "$DIR/config.tmp" "$DIR/config" 2>/dev/null
             log_now "config migrated: temperature spacing"
         fi
@@ -173,11 +168,9 @@ if [ ! -f "$DIR/.v0508" ]; then
             [ -n "$_k" ] || continue
             case "$_k" in
                 MARGIN_C) [ "$_v" = "5" ] && _v=6 ;;
-                KNEE_MARGIN_C) [ "$_v" = "5" ] && _v=6 ;;
                 KP) [ "$_v" = "120" ] && _v=90 ;;
                 KI) [ "$_v" = "60" ] && _v=30 ;;
                 KD) [ "$_v" = "60" ] && _v=40 ;;
-                FLOOR) [ "$_v" = "600" ] && _v=700 ;;
                 STRENGTH) [ "$_v" = "50" ] && _v=35 ;;
                 TIME_MS) [ "$_v" = "0" ] && _v=250 ;;
             esac
