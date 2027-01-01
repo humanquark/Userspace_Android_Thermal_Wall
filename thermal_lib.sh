@@ -456,6 +456,17 @@ tw_cap_normal_ceil() {
     return 0
 }
 
+# ceilings 配置值合理性检查：仅接受纯数字且不超过 9 位/100000000 kHz（100GHz）。
+# 过长数字在 mksh 32 位算术中会回绕成小值（甚至变成 min），必须先按文本拦截。
+tw_ceil_value_ok() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#1}" -le 9 ] || return 1
+    [ "$1" -le 100000000 ] || return 1
+    return 0
+}
+
 # 读取 ceilings 文件：支持 0.4.2 的 SILVER_CEIL/PRIME_CEIL 和新的 CLUSTERn_CEIL。
 # 输出 CL_CEIL_i（常规上限；缺失/非法取硬件 90%，超过硬件 90% 时按 90% 封顶）。
 tw_load_ceilings() {
@@ -464,10 +475,10 @@ tw_load_ceilings() {
     if [ -f "$_file" ]; then
         while IFS='=' read -r _k _v; do
             case "$_k" in
-                SILVER_CEIL|CLUSTER0_CEIL) tw_is_uint "$_v" && { tw_norm "$_v"; _c0=$OUT_NUM; } ;;
-                PRIME_CEIL|CLUSTER1_CEIL)  tw_is_uint "$_v" && { tw_norm "$_v"; _c1=$OUT_NUM; } ;;
-                CLUSTER2_CEIL)             tw_is_uint "$_v" && { tw_norm "$_v"; _c2=$OUT_NUM; } ;;
-                CLUSTER3_CEIL)             tw_is_uint "$_v" && { tw_norm "$_v"; _c3=$OUT_NUM; } ;;
+                SILVER_CEIL|CLUSTER0_CEIL) tw_ceil_value_ok "$_v" && { tw_norm "$_v"; _c0=$OUT_NUM; } ;;
+                PRIME_CEIL|CLUSTER1_CEIL)  tw_ceil_value_ok "$_v" && { tw_norm "$_v"; _c1=$OUT_NUM; } ;;
+                CLUSTER2_CEIL)             tw_ceil_value_ok "$_v" && { tw_norm "$_v"; _c2=$OUT_NUM; } ;;
+                CLUSTER3_CEIL)             tw_ceil_value_ok "$_v" && { tw_norm "$_v"; _c3=$OUT_NUM; } ;;
             esac
         done < "$_file"
     fi

@@ -254,7 +254,7 @@ if [ -f "$DIR/ceilings" ] && [ ! -f "$DIR/.v063ceil" ]; then
             eval "_max=\$CL_MAX_$_idx"
             eval "_min=\$CL_MIN_$_idx"
             tw_is_uint "$_max" || _max=0
-            tw_is_uint "$_v" || _v=0
+            if ! tw_ceil_value_ok "$_v"; then _v=0; fi
             if [ "$_max" -gt 0 ]; then
                 tw_cap_normal_ceil "$_max"; _def=$OUT_CEIL
                 if [ "$_v" -le 0 ] || [ "$_v" -ge "$_max" ]; then _v=$_def; fi
