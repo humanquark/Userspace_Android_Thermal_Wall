@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.7.0-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.7.1-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
 #   set-interval <ms> | set-pid <target|kp|ki|kd|strength|time> <value>
@@ -92,6 +92,7 @@ UPDATE_TIMEOUT=15
 TEST_DURATION_MS=15000
 
 WALL_C=95
+LOCALE=""
 RELEASE_C=85
 TARGET_C=94
 INTERVAL=1
@@ -701,6 +702,25 @@ device_info() {
             esac
         done < "$DEVICE_INFO"
     fi
+}
+
+# WebUI 自动语言：读取系统 locale（persist.sys.locale 优先，其次 ro.product.locale）。
+# TW_LOCALE 供无 getprop 的仿真测试使用；结果只保留安全字符并输出到 LOCALE。
+read_locale() {
+    local _l="${TW_LOCALE:-}"
+    if [ -z "$_l" ] && command -v getprop >/dev/null 2>&1; then
+        _l=$(getprop persist.sys.locale 2>/dev/null)
+        [ -n "$_l" ] || _l=$(getprop ro.product.locale 2>/dev/null)
+        [ -n "$_l" ] || _l=$(getprop ro.product.locale.language 2>/dev/null)
+    fi
+    case "$_l" in
+        *[+@]*) _l=${_l%%[+@]*} ;;
+    esac
+    sanitize "$_l"
+    case "$OUT_STR" in
+        unknown) LOCALE="" ;;
+        *) LOCALE=$OUT_STR ;;
+    esac
 }
 
 read_runtime_attrs() {
@@ -1324,6 +1344,7 @@ read_markers
 target_temp
 version
 device_info
+read_locale
 tw_discover_clusters
 tw_validate_clusters
 tw_load_ceilings "$CEIL_FILE"
@@ -1496,8 +1517,8 @@ status)
     [ "$WATCHDOG_LOOP" = 1 ] && _loop=1
     _state_out="$state"
     if [ "$WALL_OFF" = 1 ] && [ "$_manual" = 0 ] && [ "$_user_off" = 0 ]; then _state_out="manual"; fi
-    printf '{"ts":%s,"version":"%s","wall":%s,"wall_min":%s,"wall_max":%s,"release":%s,"interval":%s,"interval_ms":%s,"strength":%s,"time_ms":%s,"kp":%s,"ki":%s,"kd":%s,"algo":"%s","margin":%s,"target":%s,"test_boost":%s,"test_wall":%s,"effective_wall":%s,"effective_target":%s,"boost":%s,"wall_off":%s,"manual_enabled":%s,"off_reason":"%s","user_off":%s,"preflight":{"safe":%s,"reason":"%s","detail":"%s","ts":%s,"profile":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s"},"startup_loop":%s,"daemon_exit":"%s","external_thermal":%s,"cpu_limit_detected":%s,"daemon":%s,"watchdog":%s,"sensor":%s,"sensor_kind":"%s","cool":%s,"cpu_temp":%s,"kernel_trip_c":%s,"kernel_trip_kind":"%s","kernel_trip_zone":"%s","kernel_trip_index":"%s","state":"%s","governor":"%s","governor_locked":%s,"auto_gov":%s,"device":{"soc":"%s","model":"%s","vendor":"%s","brand":"%s"},"props":{"soc":"%s","manufacturer":"%s","brand":"%s","model":"%s","incremental":"%s"},"clusters":[%s],"zones":[%s]}\n' \
-        "$now" "$VER" "$WALL_C" "$MIN_WALL" "$MAX_WALL" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" "$ALGO" "$MARGIN_C" "$TARGET_C" "$TEST_BOOST" "$TEST_WALL" "$_eff_wall" "$_eff_target" "$BOOST" "$WALL_OFF" "$_manual" "$_off_reason" "$_user_off" "$PREFLIGHT_SAFE" "$PREFLIGHT_REASON" "$PREFLIGHT_DETAIL" "$LAST_PREFLIGHT" "$PREFLIGHT_PROFILE" "$PREFLIGHT_UNEXPECTED_ZONES" "$PREFLIGHT_UNEXPECTED_COOLING" "$PREFLIGHT_UNEXPECTED_LIMITERS" "$PREFLIGHT_WARNINGS" "$_loop" "$DAEMON_EXIT_REASON" "$PROC_EXTERNAL" "$CUR_OVER_REQUEST" "$daemon" "$wd" "$_valid" "$CPU_ZONE_KIND" "$cool" "$tc" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" "$_state_out" "$_gov_first" "$_gov_lock" "$_auto_gov" "$DEV_SOC" "$DEV_MODEL" "$DEV_VENDOR" "$DEV_BRAND" "$PROP_SOC" "$PROP_MANUFACTURER" "$PROP_BRAND" "$PROP_MODEL" "$PROP_INCREMENTAL" "$cjson" "$zjson"
+    printf '{"ts":%s,"version":"%s","locale":"%s","wall":%s,"wall_min":%s,"wall_max":%s,"release":%s,"interval":%s,"interval_ms":%s,"strength":%s,"time_ms":%s,"kp":%s,"ki":%s,"kd":%s,"algo":"%s","margin":%s,"target":%s,"test_boost":%s,"test_wall":%s,"effective_wall":%s,"effective_target":%s,"boost":%s,"wall_off":%s,"manual_enabled":%s,"off_reason":"%s","user_off":%s,"preflight":{"safe":%s,"reason":"%s","detail":"%s","ts":%s,"profile":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s"},"startup_loop":%s,"daemon_exit":"%s","external_thermal":%s,"cpu_limit_detected":%s,"daemon":%s,"watchdog":%s,"sensor":%s,"sensor_kind":"%s","cool":%s,"cpu_temp":%s,"kernel_trip_c":%s,"kernel_trip_kind":"%s","kernel_trip_zone":"%s","kernel_trip_index":"%s","state":"%s","governor":"%s","governor_locked":%s,"auto_gov":%s,"device":{"soc":"%s","model":"%s","vendor":"%s","brand":"%s"},"props":{"soc":"%s","manufacturer":"%s","brand":"%s","model":"%s","incremental":"%s"},"clusters":[%s],"zones":[%s]}\n' \
+        "$now" "$VER" "$LOCALE" "$WALL_C" "$MIN_WALL" "$MAX_WALL" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" "$ALGO" "$MARGIN_C" "$TARGET_C" "$TEST_BOOST" "$TEST_WALL" "$_eff_wall" "$_eff_target" "$BOOST" "$WALL_OFF" "$_manual" "$_off_reason" "$_user_off" "$PREFLIGHT_SAFE" "$PREFLIGHT_REASON" "$PREFLIGHT_DETAIL" "$LAST_PREFLIGHT" "$PREFLIGHT_PROFILE" "$PREFLIGHT_UNEXPECTED_ZONES" "$PREFLIGHT_UNEXPECTED_COOLING" "$PREFLIGHT_UNEXPECTED_LIMITERS" "$PREFLIGHT_WARNINGS" "$_loop" "$DAEMON_EXIT_REASON" "$PROC_EXTERNAL" "$CUR_OVER_REQUEST" "$daemon" "$wd" "$_valid" "$CPU_ZONE_KIND" "$cool" "$tc" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" "$_state_out" "$_gov_first" "$_gov_lock" "$_auto_gov" "$DEV_SOC" "$DEV_MODEL" "$DEV_VENDOR" "$DEV_BRAND" "$PROP_SOC" "$PROP_MANUFACTURER" "$PROP_BRAND" "$PROP_MODEL" "$PROP_INCREMENTAL" "$cjson" "$zjson"
     ;;
 
 set)

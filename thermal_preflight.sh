@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_preflight.sh v0.7.0-alpha — 保守硬件预检（只读）
+# thermal_preflight.sh v0.7.1-alpha — 保守硬件预检（只读）
 #
 # 只读 sysfs / proc / getprop，不写任何 scaling、policy、cooling、thermal 节点。
 #
@@ -291,7 +291,7 @@ psan "$ZONE_KIND"; _zkind_j=$OUT_S
 _zone_count=$(printf '%s' "$CPU_ZONES" | wc -w | tr -d ' ')
 case "$_zone_count" in ''|*[!0-9]*) _zone_count=0 ;; esac
 
-printf '{"version":"0.7.0-alpha","ts":%s,"safe":%s,"reason":"%s","reason_detail":"%s","profile":"%s","profile_known":%s,"device":{"brand":"%s","model":"%s","soc":"%s"},"cluster_count":%s,"zone_count":%s,"zone_kind":"%s","active_unknown_limiter":%s,"unknown_zone_count":%s,"unknown_zone_names":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s","external_thermal":%s,"external_names":"%s","active_cpu_cooling":"%s","existing_limit_detail":"%s","existing_limit_detail2":"%s","clusters":[%s],"zones":[%s],"cooling":[%s]}\n' \
+printf '{"version":"0.7.1-alpha","ts":%s,"safe":%s,"reason":"%s","reason_detail":"%s","profile":"%s","profile_known":%s,"device":{"brand":"%s","model":"%s","soc":"%s"},"cluster_count":%s,"zone_count":%s,"zone_kind":"%s","active_unknown_limiter":%s,"unknown_zone_count":%s,"unknown_zone_names":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s","external_thermal":%s,"external_names":"%s","active_cpu_cooling":"%s","existing_limit_detail":"%s","existing_limit_detail2":"%s","clusters":[%s],"zones":[%s],"cooling":[%s]}\n' \
     "$TS" "$SAFE" "$_reason_j" "$_detail_j" "$_profile_j" "${TW_PROFILE_KNOWN:-0}" \
     "$_brand_j" "$_model_j" "$_soc_j" \
     "$CL" "$_zone_count" "$_zkind_j" "${ACTIVE_UNKNOWN_LIMITER:-0}" \

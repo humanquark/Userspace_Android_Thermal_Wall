@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_lib.sh v0.7.0-alpha — daemon / ctl / self-test / service 共用的硬件发现代码
+# thermal_lib.sh v0.7.1-alpha — daemon / ctl / self-test / service 共用的硬件发现代码
 #
 # 设计目标：
 # - 按内核实际暴露的 cpufreq policy 发现 1..4 个 CPU 集群（不写死 cpu0/cpu6）。

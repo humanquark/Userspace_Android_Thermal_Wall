@@ -1,6 +1,6 @@
 {
-  "version": "0.7.0-alpha",
-  "versionCode": 69,
-  "zipUrl": "https://github.com/humanquark/Userspace_Android_Thermal_Wall/releases/download/v0.7.0-alpha/userspace_cpu_thermal_wall-0.7.0-alpha.zip",
+  "version": "0.7.1-alpha",
+  "versionCode": 70,
+  "zipUrl": "https://github.com/humanquark/Userspace_Android_Thermal_Wall/releases/download/v0.7.1-alpha/userspace_cpu_thermal_wall-0.7.1-alpha.zip",
   "changelog": "https://raw.githubusercontent.com/humanquark/Userspace_Android_Thermal_Wall/main/CHANGELOG.md"
 }

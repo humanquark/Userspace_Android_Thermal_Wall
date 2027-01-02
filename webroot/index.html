@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F7F2FA" id="metaTheme">
-<title>用户态安卓温控墙 · Userspace_Android_Thermal_Wall</title>
+<title>Thermal Wall · Userspace Android Thermal Control</title>
 <style>
   :root{
     color-scheme:light;
@@ -458,8 +458,35 @@
     border-radius:14px;padding:9px 12px;margin-top:2px;
   }
   .status-msg.show{display:block}
+
+  /* 0.7.1: RTL（阿拉伯语）基础布局 */
+  html[dir="rtl"] .wrap{direction:rtl}
+  html[dir="rtl"] .header .title,
+  html[dir="rtl"] .card-head,html[dir="rtl"] .adv-head,html[dir="rtl"] .tune-head,
+  html[dir="rtl"] .mode-row,html[dir="rtl"] .test-line,html[dir="rtl"] .test-chart,
+  html[dir="rtl"] .chart-legend,html[dir="rtl"] .chart-empty,html[dir="rtl"] .algo-title,
+  html[dir="rtl"] .test-meta,html[dir="rtl"] .test-reason,html[dir="rtl"] .test-advice,
+  html[dir="rtl"] .temp-label,html[dir="rtl"] .sysnote,html[dir="rtl"] .card-sub,
+  html[dir="rtl"] .adv-note,html[dir="rtl"] .note,html[dir="rtl"] #errbox,
+  html[dir="rtl"] #statusMsg,html[dir="rtl"] .warn-bar,html[dir="rtl"] .mode-warn,
+  html[dir="rtl"] .manual-note,html[dir="rtl"] .update-status,html[dir="rtl"] .freq-cell,
+  html[dir="rtl"] .test-metric,html[dir="rtl"] .zone,html[dir="rtl"] .chart-empty{text-align:right}
+  html[dir="rtl"] .seg{flex-direction:row-reverse}
+  html[dir="rtl"] .range-scale,html[dir="rtl"] .algo-controls{direction:rtl}
+  html[dir="rtl"] .chart-svg,html[dir="rtl"] .chart-svg text{direction:ltr}
+  html[dir="rtl"] .wall-val,html[dir="rtl"] .adv-val,html[dir="rtl"] .tune-value,
+  html[dir="rtl"] .num-field input{text-align:left;direction:ltr;unicode-bidi:embed}
+  html[dir="rtl"] .temp-row,html[dir="rtl"] .test-temp,html[dir="rtl"] .test-line > span{direction:ltr;unicode-bidi:embed}
+  html[dir="rtl"] .switch .track:before{left:auto;right:3px}
+  html[dir="rtl"] .switch input:checked + .track:before{transform:translateX(-20px)}
+  html[dir="rtl"] .manual-note button{align-self:flex-end}
+  html[dir="rtl"] details.glass > summary .chev{margin:0 0 0 3px;transform:rotate(45deg)}
+  html[dir="rtl"] details.glass[open] > summary .chev{transform:rotate(-45deg)}
+  html[dir="rtl"] .manual-details summary::before{content:''}
+  html[dir="rtl"] .label,html[dir="rtl"] .note,html[dir="rtl"] .card-sub{unicode-bidi:plaintext}
 </style>
 </head>
+
 <body>
 <div class="bg" aria-hidden="true"></div>
 <div class="wrap">
@@ -472,30 +499,30 @@
       </svg>
     </div>
     <div class="title">
-      <h1>用户态安卓温控墙</h1>
-      <div class="sub" id="subtitle">用户态 · userspace 温控</div>
+      <h1 data-i18n="heading">Thermal Wall</h1>
+      <div class="sub" id="subtitle" data-i18n="subtitleDefault">Userspace thermal control</div>
       <div class="ver" id="versionTag"></div>
     </div>
-    <button class="badge" id="stateBadge" type="button" title="点击关闭 / 打开本模块温控墙" aria-label="关闭本模块温控墙">读取中</button>
-    <button class="icon-btn" id="themeBtn" type="button" aria-label="切换到暗色主题" title="切换暗色 / 亮色主题">
+    <button class="badge" id="stateBadge" type="button" title="Turn the wall off" aria-label="Turn the wall off" data-i18n-title="badgeToggleOff" data-i18n-aria="badgeToggleOff" data-i18n="loading">Loading</button>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to dark theme" title="Switch to dark theme">
       <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.2v2.1M12 19.7v2.1M4.2 4.2l1.5 1.5M18.3 18.3l1.5 1.5M2.2 12h2.1M19.7 12h2.1M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5"/></svg>
       <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
     </button>
   </header>
 
-  <div class="manual-note" id="manualNote" style="display:none" role="region" aria-label="安全模式提示">
+  <div class="manual-note" id="manualNote" style="display:none" role="region" data-i18n-aria="manualRegion">
     <div id="manualNoteText"></div>
     <div id="manualNoteReason" class="note" style="color:var(--error);padding:0"></div>
     <details class="manual-details" id="manualDetails">
-      <summary>查看未预料的温区、组件和逻辑</summary>
+      <summary data-i18n="manualDetailsSummary">Details</summary>
       <div class="md-body" id="manualDetailsText"></div>
     </details>
-    <button class="btn-ghost force-enable" id="manualEnableBtn" type="button">强行开启温控墙</button>
+    <button class="btn-ghost force-enable" id="manualEnableBtn" type="button" data-i18n="manualEnable">Enable wall anyway</button>
   </div>
-  <div class="warn-bar" id="warnBar" role="alert">守护进程未运行：请确认模块已启用并重启；当前仅系统默认温控生效。</div>
+  <div class="warn-bar" id="warnBar" role="alert"></div>
 
-  <section class="glass summary" aria-label="当前温度与频率">
-    <div class="temp-label">CPU 结温（最高热区）</div>
+  <section class="glass summary" data-i18n-aria="summaryRegion">
+    <div class="temp-label" id="cpuLabel" data-i18n="cpuLabel">CPU junction</div>
     <div class="temp-row">
       <span class="temp-big" id="cpuTemp">--</span>
       <span class="temp-unit">℃</span>
@@ -503,209 +530,204 @@
     <div class="freq-row" id="freqRow"></div>
     <div class="sysnote" id="sysNote"></div>
     <div class="mode-warn" id="governorWarn">
-      <div id="governorWarnText">检测到 CPU governor 为 powersave：CPU 被锁在最低频。这通常来自其他性能模块（如 uperf/Scene）的 powersave 模式或系统省电模式，不是本模块的温度墙。</div>
-      <button class="btn-ghost" id="repairGovBtn" type="button" style="margin-top:8px">恢复到正常 governor</button>
+      <div id="governorWarnText"></div>
+      <button class="btn-ghost" id="repairGovBtn" type="button" style="margin-top:8px" data-i18n="repairGov">Restore governor</button>
     </div>
   </section>
 
-  <section class="glass card" id="wallCard" aria-label="降频温度墙设置">
+  <section class="glass card" id="wallCard" data-i18n-aria="wallRegion">
     <div class="card-head">
       <div>
-        <div class="card-title">降频温度墙</div>
-        <div class="card-sub" id="releaseSub">高于释放阈值线性降频</div>
+        <div class="card-title" data-i18n="wallTitle">Throttle wall</div>
+        <div class="card-sub" id="releaseSub">Linear throttle above threshold</div>
       </div>
       <div class="wall-val" id="wallVal">95℃</div>
     </div>
-    <input type="range" id="wallSlider" min="70" max="105" step="1" value="95" aria-label="降频温度墙">
+    <input type="range" id="wallSlider" min="70" max="105" step="1" value="95" aria-label="Throttle wall" data-i18n-aria="wallTitle">
     <div class="range-scale">
       <span id="scaleMin">70℃</span>
-      <span id="scaleRelease">释放 85℃</span>
+      <span id="scaleRelease">Release 85℃</span>
       <span id="scaleMax">105℃</span>
     </div>
-    <div class="card-sub" style="margin-top:8px">上限 105℃：再往上由系统自身 105℃ 温控接管。</div>
-    <div class="card-sub" id="wallPidNote" style="margin-top:8px">PID 控制目标与增益在下方“高级设置”中调整。</div>
-    <button class="btn" id="applyBtn" type="button">应用温度墙</button>
+    <div class="card-sub" style="margin-top:8px" data-i18n="maxNote">Max 105°C; above that the system takes over.</div>
+    <div class="card-sub" id="wallPidNote" style="margin-top:8px"></div>
+    <div class="card-sub" id="wallPending" style="margin-top:8px;color:var(--warn);display:none"></div>
+    <button class="btn" id="applyBtn" type="button" disabled data-i18n="applyWall">Apply wall</button>
   </section>
 
-  <section class="glass card" id="modeCard" aria-label="性能与算法">
-    <div class="card-title" style="margin-bottom:12px">性能与算法</div>
+  <section class="glass card" id="modeCard" data-i18n-aria="modeRegion">
+    <div class="card-title" style="margin-bottom:12px" data-i18n="modeTitle">Performance &amp; algorithm</div>
     <div class="mode-row">
       <div>
-        <div class="card-title" style="font-size:13.5px" id="boostLabel">高性能模式</div>
-        <div class="card-sub" id="boostDesc">常规各集群上限为硬件最高 90%，开启后提高到 100%；温度墙继续生效</div>
+        <div class="card-title" style="font-size:13.5px" id="boostLabel" data-i18n="boostLabel">High performance</div>
+        <div class="card-sub" id="boostDesc">Normal 90% / high 100%</div>
       </div>
       <label class="switch">
-        <input type="checkbox" id="boostSwitch" role="switch" aria-label="高性能模式" aria-describedby="boostDesc boostHint" title="高性能模式">
+        <input type="checkbox" id="boostSwitch" role="switch" aria-label="High performance" aria-describedby="boostDesc boostHint" title="High performance" data-i18n-title="boostLabel" data-i18n-aria="boostLabel">
         <span class="track" aria-hidden="true"></span>
       </label>
     </div>
-    <div class="mode-warn" id="boostWarn">已开启：把本模块请求上限从常规 90% 提高到各集群硬件最高 100%；温度墙仍按温度降频，系统 cooling、msm_performance 等独立上限仍会叠加。</div>
+    <div class="mode-warn" id="boostWarn" data-i18n="boostWarn"></div>
     <div class="mode-warn" id="boostHint" role="note"></div>
     <div class="mode-row" style="margin-top:12px">
       <div>
-        <div class="card-title" style="font-size:13.5px">自动修复 powersave governor</div>
-        <div class="card-sub">检测到全部 CPU 被外部锁成 powersave 时，尝试恢复可用 governor 和频率范围；最多尝试 3 次，不删除其他模块。</div>
+        <div class="card-title" style="font-size:13.5px" data-i18n="autoGovTitle">Auto-fix powersave governor</div>
+        <div class="card-sub" data-i18n="autoGovSub">Restore if locked to powersave, up to 3 times</div>
       </div>
       <label class="switch">
-        <input type="checkbox" id="autoGovSwitch" role="switch" aria-label="自动修复 powersave governor">
+        <input type="checkbox" id="autoGovSwitch" role="switch" aria-label="Auto-fix powersave governor" data-i18n-title="autoGovTitle" data-i18n-aria="autoGovTitle">
         <span class="track" aria-hidden="true"></span>
       </label>
     </div>
     <div class="algo-row">
-      <div class="algo-title" id="algoTitle">控制算法</div>
+      <div class="algo-title" id="algoTitle" data-i18n="algoTitle">Control algorithm</div>
       <div class="algo-controls">
         <div class="seg" id="algoSeg" role="group" aria-labelledby="algoTitle">
           <button class="seg-btn" data-algo="pid" type="button">PID</button>
-          <button class="seg-btn" data-algo="legacy" type="button">旧版线性</button>
+          <button class="seg-btn" data-algo="legacy" type="button" data-i18n="algoLegacy">Legacy linear</button>
         </div>
       </div>
-      <div class="card-sub" style="text-align:center">PID（PI + 斜率阻尼）更贴近墙温；旧版线性可回退对比</div>
+      <div class="card-sub" style="text-align:center" data-i18n="algoSub">PID tracks the wall closer; legacy for comparison</div>
     </div>
     <details class="glass pid-details" id="pidDetails" style="margin-top:12px;padding:0">
       <summary>
-        <span>高级设置<span class="sub">目标温度 / P / I / D / 降频强度 / 时间</span></span>
+        <span><span data-i18n="advanced">Advanced</span><span class="sub" data-i18n="advSub">Target / P / I / D / strength / time</span></span>
         <span class="chev" aria-hidden="true"></span>
       </summary>
       <div class="inner">
         <div class="adv-param">
           <div class="adv-head">
-            <div class="card-title" style="font-size:13.5px">PID 目标温度</div>
+            <div class="card-title" style="font-size:13.5px" data-i18n="advTarget">PID target</div>
             <div class="adv-val"><span id="targetVal">94</span>℃</div>
           </div>
-          <input type="range" id="targetSlider" min="85" max="94" step="1" value="94" aria-label="PID 目标温度">
-          <div class="range-scale" id="targetScale"><span>墙下 10℃</span><span>墙下 1℃</span></div>
-          <div class="adv-note">PID 把温度拉向这里；低于目标 0.3℃ 以上会清除负积分，高于目标后按增益降频。</div>
+          <input type="range" id="targetSlider" min="85" max="94" step="1" value="94" aria-label="PID target" data-i18n-aria="advTarget">
+          <div class="range-scale" id="targetScale"><span>85℃</span><span>93℃</span></div>
         </div>
         <div class="adv-param">
           <div class="adv-head">
-            <div class="card-title" style="font-size:13.5px">P 增益</div>
+            <div class="card-title" style="font-size:13.5px" data-i18n="advKp">P gain</div>
             <div class="adv-val"><span id="kpVal">180</span></div>
           </div>
-          <input type="range" id="kpSlider" min="0" max="300" step="5" value="180" aria-label="P 增益">
-          <div class="range-scale"><span>0</span><span>默认 180</span><span>300</span></div>
-          <div class="adv-note">比例增益：偏离目标越多，频率响应越强；过大会来回抖动。</div>
+          <input type="range" id="kpSlider" min="0" max="300" step="5" value="180" aria-label="P gain" data-i18n-aria="advKp">
+          <div class="range-scale"><span>0</span><span data-i18n="defVal" data-i18n-v="180">Default 180</span><span>300</span></div>
         </div>
 
         <div class="adv-param">
           <div class="adv-head">
-            <div class="card-title" style="font-size:13.5px">I 增益</div>
+            <div class="card-title" style="font-size:13.5px" data-i18n="advKi">I gain</div>
             <div class="adv-val"><span id="kiVal">25</span></div>
           </div>
-          <input type="range" id="kiSlider" min="0" max="200" step="5" value="25" aria-label="I 增益">
-          <div class="range-scale"><span>0</span><span>默认 25</span><span>200</span></div>
-          <div class="adv-note">积分增益：学习可持续频率偏差；过大会在目标附近振荡。</div>
+          <input type="range" id="kiSlider" min="0" max="200" step="5" value="25" aria-label="I gain" data-i18n-aria="advKi">
+          <div class="range-scale"><span>0</span><span data-i18n="defVal" data-i18n-v="25">Default 25</span><span>200</span></div>
         </div>
 
         <div class="adv-param">
           <div class="adv-head">
-            <div class="card-title" style="font-size:13.5px">D 增益</div>
+            <div class="card-title" style="font-size:13.5px" data-i18n="advKd">D gain</div>
             <div class="adv-val"><span id="kdVal">150</span></div>
           </div>
-          <input type="range" id="kdSlider" min="0" max="200" step="5" value="150" aria-label="D 增益">
-          <div class="range-scale"><span>0</span><span>默认 150</span><span>200</span></div>
-          <div class="adv-note">微分增益：按升温斜率提前降频；过大对温度噪声更敏感。</div>
+          <input type="range" id="kdSlider" min="0" max="200" step="5" value="150" aria-label="D gain" data-i18n-aria="advKd">
+          <div class="range-scale"><span>0</span><span data-i18n="defVal" data-i18n-v="150">Default 150</span><span>200</span></div>
         </div>
 
         <div class="adv-param">
           <div class="adv-head">
-            <div class="card-title" style="font-size:13.5px">降频强度</div>
+            <div class="card-title" style="font-size:13.5px" data-i18n="advStrength">Strength</div>
             <div class="adv-val"><span id="strengthVal">35</span>%</div>
           </div>
-          <input type="range" id="strengthSlider" min="0" max="100" step="1" value="35" aria-label="降频强度">
-          <div class="range-scale"><span>0 更晚/更浅</span><span>默认 35</span><span>100 更早/更深</span></div>
-          <div class="adv-note">缩放 P/D 增益；不改变硬墙保护（越墙立即压到最低）。</div>
+          <input type="range" id="strengthSlider" min="0" max="100" step="1" value="35" aria-label="Strength" data-i18n-aria="advStrength">
+          <div class="range-scale"><span data-i18n="rangeLate">0 later/softer</span><span data-i18n="defVal" data-i18n-v="35">Default 35</span><span data-i18n="rangeEarly">100 earlier/deeper</span></div>
         </div>
 
         <div class="adv-param">
           <div class="adv-head">
-            <div class="card-title" style="font-size:13.5px">降频时间</div>
+            <div class="card-title" style="font-size:13.5px" data-i18n="advTime">Time constant</div>
             <div class="adv-val"><span id="timeVal">250</span>ms</div>
           </div>
-          <input type="range" id="timeSlider" min="0" max="2000" step="50" value="250" aria-label="降频时间">
-          <div class="range-scale"><span>0 立即</span><span>默认 250</span><span>2000 平滑</span></div>
-          <div class="adv-note">PID 输出变化的时间常数；0 立即响应，越大降频/回升越平滑，但更慢。</div>
+          <input type="range" id="timeSlider" min="0" max="2000" step="50" value="250" aria-label="Time constant" data-i18n-aria="advTime">
+          <div class="range-scale"><span data-i18n="rangeNow">0 immediate</span><span data-i18n="defVal" data-i18n-v="250">Default 250</span><span data-i18n="rangeSmooth">2000 smooth</span></div>
         </div>
 
         <div class="actions">
-          <button class="btn-ghost" id="resetPid" type="button">恢复 PID 默认</button>
+          <button class="btn-ghost" id="resetPid" type="button" data-i18n="resetPid">Reset PID defaults</button>
         </div>
-        <div class="note" style="margin-top:8px">目标温度和 P/I/D 只影响 PID 算法；降频强度同时作用于旧版线性回退。不会覆盖系统 cooling 或安全墙。旧版线性下这些参数不生效（已禁用），切回 PID 后可调整。</div>
+        <div class="note" style="margin-top:8px" data-i18n="pidNote">Affects the selected algo only; not system cooling.</div>
       </div>
     </details>
 
-    <div class="note" style="margin-top:12px">常规各集群请求上限为硬件最高 90%（每集群 ceilings 可自定义更低值）；开启高性能模式后请求上限提高到硬件最高 100%，仍不会超过系统 cooling、msm_performance 等独立限制。温控墙不会关闭；要关闭本模块温控墙，请点顶部状态徽章。关闭温控墙会同时退出高性能模式，重新打开墙后需手动再开启。</div>
+    <div class="note" style="margin-top:12px" data-i18n="modeNote">Turning the wall off exits high performance; system cooling still applies.</div>
   </section>
 
-  <section class="glass card" id="tuningCard" aria-label="采样设置">
-    <div class="card-title" style="margin-bottom:12px">采样</div>
+  <section class="glass card" id="tuningCard" data-i18n-aria="samplingRegion">
+    <div class="card-title" style="margin-bottom:12px" data-i18n="samplingTitle">Sampling</div>
 
     <div class="tune-block">
       <div class="tune-head">
         <div>
-          <div class="card-title" style="font-size:13.5px">温度查询频率</div>
-          <div class="card-sub">设置每次查询间隔（ms）；数值越小查询越频繁</div>
+          <div class="card-title" style="font-size:13.5px" data-i18n="intervalTitle">Temperature polling</div>
+          <div class="card-sub" data-i18n="intervalSub">Interval (ms); lower is faster</div>
         </div>
         <label class="num-field">
-          <input type="number" id="intervalInput" min="50" max="2000" step="50" value="1000" inputmode="numeric" aria-label="温度查询间隔（毫秒）">
+          <input type="number" id="intervalInput" min="50" max="2000" step="50" value="1000" inputmode="numeric" data-i18n-aria="intervalAriaMs">
           <span>ms</span>
         </label>
       </div>
-      <input type="range" id="intervalSlider" min="50" max="2000" step="50" value="1000" aria-label="温度查询间隔">
+      <input type="range" id="intervalSlider" min="50" max="2000" step="50" value="1000" data-i18n-aria="intervalAria">
       <div class="range-scale">
         <span>50 ms</span>
-        <span id="intervalHint">1.0 s / 次</span>
+        <span id="intervalHint">1.0 s</span>
         <span>2000 ms</span>
       </div>
-      <div class="note">常规轮询间隔。接近温度墙（距墙 8℃ 内）时会自动提速到约 200ms；如果当前间隔本身更短，则保持更快的设置。50ms 会增加 CPU 查询开销。</div>
+      <div class="note" data-i18n="samplingNote">Near the wall (8°C) ~200 ms; 50 ms uses more power.</div>
     </div>
   </section>
 
-  <section class="glass card" id="updateCard" aria-label="模块更新">
+  <section class="glass card" id="updateCard" data-i18n-aria="updateRegion">
     <div class="card-head">
       <div>
-        <div class="card-title">模块更新</div>
-        <div class="card-sub" id="updateVer">检查 GitHub Release 中的新版本</div>
+        <div class="card-title" data-i18n="updateTitle">Module update</div>
+        <div class="card-sub" id="updateVer" data-i18n="updateCheckSub">Check GitHub for new versions</div>
       </div>
     </div>
-    <div class="update-status" id="updateStatus" role="status" aria-live="polite">尚未检查更新</div>
+    <div class="update-status" id="updateStatus" role="status" aria-live="polite"></div>
     <div class="update-actions">
-      <button class="btn-ghost" id="updateCheckBtn" type="button">检查更新</button>
-      <button class="btn-ghost" id="updateDownloadBtn" type="button" disabled>下载更新包</button>
+      <button class="btn-ghost" id="updateCheckBtn" type="button" data-i18n="updateCheck">Check</button>
+      <button class="btn-ghost" id="updateDownloadBtn" type="button" disabled data-i18n="updateDownload">Download</button>
     </div>
-    <div class="note" style="margin-top:8px">检测与下载需要联网；下载完成后请在 KernelSU/SukiSU 管理器的模块页选择安装本地模块，并重启生效。</div>
+    <div class="note" style="margin-top:8px" data-i18n="updateNote">Needs network; install the downloaded package in KernelSU/SukiSU and reboot.</div>
   </section>
 
 
-  <section class="glass card" id="testCard" aria-label="烤机自检">
+  <section class="glass card" id="testCard" data-i18n-aria="testRegion">
     <div class="card-head">
       <div>
-        <div class="card-title">烤机自检</div>
-        <div class="card-sub">短时满载，检查越墙后的降频/回墙响应</div>
+        <div class="card-title" data-i18n="testTitle">Burn-in test</div>
+        <div class="card-sub" data-i18n="testSub">15 s full load; checks throttle and recovery</div>
       </div>
-      <button class="btn-ghost" id="testBtn" type="button" style="flex:0 0 auto;padding:9px 14px">开始测试</button>
+      <button class="btn-ghost" id="testBtn" type="button" style="flex:0 0 auto;padding:9px 14px" data-i18n="testStart">Start</button>
     </div>
     <div class="test-live" id="testLive">
-      <div class="test-line"><span id="testPhase">准备中</span><span id="testElapsed"></span></div>
+      <div class="test-line"><span id="testPhase"></span><span id="testElapsed"></span></div>
       <div class="test-temp"><span id="testTemp">--</span><span class="temp-unit">℃</span></div>
       <div class="test-meta" id="testMeta"></div>
       <div class="test-progress"><div class="test-progress-bar" id="testBar"></div></div>
     </div>
     <div class="test-chart" id="testChartWrap">
       <div class="chart-legend" id="testChartLegend"></div>
-      <svg id="testChart" class="chart-svg" viewBox="0 0 400 270" preserveAspectRatio="xMidYMid meet" role="img" aria-label="烤机温度与主频曲线"></svg>
-      <div class="chart-empty" id="testChartEmpty">烤机后显示温度与主频曲线；上方设置会联动墙线与预测</div>
+      <svg id="testChart" class="chart-svg" viewBox="0 0 400 270" preserveAspectRatio="xMidYMid meet" role="img" data-i18n-aria="chartAria"></svg>
+      <div class="chart-empty" id="testChartEmpty" data-i18n="chartEmpty">Chart appears after a test</div>
     </div>
     <div class="test-result" id="testResult" aria-live="polite"></div>
     <div class="actions">
-      <button class="btn-ghost" id="testStop" type="button" style="display:none">停止测试</button>
-      <button class="btn-ghost" id="copyTest" type="button">复制报告</button>
+      <button class="btn-ghost" id="testStop" type="button" style="display:none" data-i18n="testStop">Stop</button>
+      <button class="btn-ghost" id="copyTest" type="button" data-i18n="copyReport">Copy report</button>
     </div>
-    <div class="note" style="margin-top:8px">固定满载 15 秒，可随时停止；中途停止也会保留已采集的数据和结果。测试会临时提升频率上限；只有系统锁频且不是 governor 被锁死时，测试墙才会临时降到 70℃。测试结束自动恢复用户设置。</div>
+    <div class="note" style="margin-top:8px" data-i18n="testNote">Fixed 15 s, stoppable anytime, settings restored; test wall may drop to 70°C if the system clips.</div>
   </section>
 
   <details class="glass" id="zonesDetails">
     <summary>
-      <span>CPU 温区 <span class="sub" id="zoneCount" style="font-weight:400;font-size:11px;color:var(--outline)"></span></span>
+      <span><span data-i18n="zonesTitle">CPU zones</span> <span class="sub" id="zoneCount" style="font-weight:400;font-size:11px;color:var(--outline)"></span></span>
       <span class="chev" aria-hidden="true"></span>
     </summary>
     <div class="inner">
@@ -715,26 +737,2223 @@
 
   <details class="glass" id="diagDetails">
     <summary>
-      <span>诊断数据（复制给开发者）</span>
+      <span data-i18n="diagTitle">Diagnostics</span>
       <span class="chev" aria-hidden="true"></span>
     </summary>
     <div class="inner">
-      <textarea id="diagBox" readonly>展开后生成…</textarea>
+      <textarea id="diagBox" readonly placeholder="Expand to generate…" data-i18n-placeholder="diagPlaceholder"></textarea>
       <div class="actions">
-        <button class="btn-ghost" id="refreshDiag" type="button">刷新诊断</button>
-        <button class="btn-ghost" id="copyDiag" type="button">复制</button>
+        <button class="btn-ghost" id="refreshDiag" type="button" data-i18n="refreshDiag">Refresh</button>
+        <button class="btn-ghost" id="copyDiag" type="button" data-i18n="copyBtn">Copy</button>
       </div>
-      <div class="note" style="margin-top:8px">已合并：设备/预检/状态/温控组件/CPU 区间 trip/cooling/cpufreq/日志/负载与残留进程。</div>
     </div>
   </details>
 
-  <div class="note" id="footNote">数据来自内核 thermal_zone / cpufreq sysfs。</div>
-  <div class="note" style="text-align:center;margin-top:2px">内核 trip 线为只读温度阈值，本模块只写 scaling_max_freq，不修改 trip / cooling。</div>
-  <div class="note" style="text-align:center;margin-top:2px">开发者：Deepseek V4.1Flash, humanquark</div>
+  <div class="note" id="footNote"></div>
+  <div class="note" style="text-align:center;margin-top:2px" data-i18n="footKernel">Kernel trip is read-only; only scaling_max_freq is written.</div>
+  <div class="note" style="text-align:center;margin-top:2px" data-i18n="authors">Authors: Deepseek V4.1Flash, humanquark</div>
   <div class="status-msg" id="statusMsg" role="status" aria-live="polite"></div>
   <div id="errbox" role="alert"></div>
 </div>
+
 <script>
+(function(global){
+  'use strict';
+  /* 温控墙 WebUI 六语言字典（zh/en/ar/fr/ru/es）。键在所有语言中一致，无空值。 */
+  var I18N = {
+"zh": {
+"appTitle": "温控墙",
+"heading": "用户态安卓温控墙",
+"docTitle": "温控墙 · 用户态安卓温控",
+"cmdExit": "退出码 {code}",
+"subtitleDefault": "用户态温控",
+"themeToDark": "切换到暗色主题",
+"themeToLight": "切换到亮色主题",
+"loading": "读取中",
+"badgeToggleOff": "点击关闭本模块温控墙",
+"errNoKsu": "请通过 KernelSU / SukiSU 管理器中的 WebUI 打开本页面。",
+"notConnected": "未连接",
+"errCmd": "命令错误",
+"errTimeout": "命令超时",
+"manualRegion": "安全模式提示",
+"manualDetailsSummary": "查看细节",
+"manualEnable": "强行开启温控墙",
+"manualText": "预检发现未知温控逻辑，温度墙未启用。请先复制诊断，确认后手动启用。",
+"manualDetailsProfile": "设备：{p}",
+"manualDetailsZones": "未知温区：{v}",
+"manualDetailsCooling": "未知组件：{v}",
+"manualDetailsLimiters": "未知限频：{v}",
+"manualNoDetails": "未记录具体项",
+"manualReason": "原因：{r}",
+"flagLoop": "启动循环保护",
+"flagExternal": "外部温控进程",
+"flagCpuLimit": "已有系统限频",
+"pf_ok": "预检正常",
+"pf_missing": "预检缺失",
+"pf_none": "无预检结果",
+"pf_unknown": "未知原因",
+"pf_no_cluster": "无 CPU 集群",
+"pf_too_many_clusters": "CPU 集群过多",
+"pf_invalid_cluster_max": "集群最高频无效",
+"pf_invalid_cluster_min": "集群最低频无效",
+"pf_no_cpu_zone": "无 CPU 温区",
+"pf_fallback_zone": "回退温区",
+"pf_unknown_zone_kind": "未知温区类型",
+"pf_unexpected_zone_naming": "温区命名异常",
+"pf_active_unknown_thermal_limiter": "未知限频器活动",
+"pf_existing_thermal_or_frequency_limit": "已有热/频率限制",
+"pf_third_party_thermal_module": "第三方温控模块",
+"pf_legacy_kernel_module": "旧内核模块",
+"pf_unsupported_xring": "不支持的 XRing 设备",
+    "pf_preflight_failed": "预检失败",
+"summaryRegion": "当前温度与频率",
+"cpuLabel": "CPU 结温",
+"cpuLabelSensor": "{label} · {kind}",
+"repairGov": "恢复 governor",
+"skPhysical": "物理传感器",
+"skVendor": "厂商加权温区",
+"skSoc": "SoC 传感器",
+"skFallback": "回退传感器",
+"skUnknown": "传感器未知",
+    "skNone": "无传感器",
+"wallRegion": "降频温度墙设置",
+"wallTitle": "降频温度墙",
+"wallSubInit": "高于阈值线性降频",
+"applyWall": "应用温度墙",
+"wallPending": "待应用：{v}℃",
+"maxNote": "上限 105℃，更高由系统温控接管。",
+"wallPidPid": "PID 参数在高级设置中调整。",
+"wallPidLegacy": "旧版线性：PID 参数已禁用。",
+"modeRegion": "性能与算法",
+"modeTitle": "性能与算法",
+"boostLabel": "高性能模式",
+"boostDesc": "常规 90% / 高性能 100%",
+"boostDescMax": "常规 90% / 高性能 100%（最高 {max}）",
+"boostTitle": "高性能上限 100%",
+"boostWarn": "请求上限 90% → 100%；温度墙与系统 cooling 仍生效。",
+"boostHintWallOff": "墙已关闭，先开墙",
+"boostHintManual": "安全模式下不可开启",
+"boostHintTest": "烤机中，结束后再改",
+"boostHintBackend": "守护或温度不可用",
+"autoGovTitle": "自动修复 powersave governor",
+"autoGovSub": "锁为 powersave 时恢复，最多 3 次",
+"algoTitle": "控制算法",
+"algoPid": "PID",
+"algoLegacy": "旧版线性",
+"algoSub": "PID 更贴近墙温；旧版线性可对比",
+"advanced": "高级设置",
+"advSub": "目标 / P / I / D / 强度 / 时间",
+"advTarget": "PID 目标温度",
+"advKp": "P 增益",
+"advKi": "I 增益",
+"advKd": "D 增益",
+"advStrength": "降频强度",
+"advTime": "降频时间",
+"scaleBelow10": "墙下 10℃",
+"scaleBelow1": "墙下 1℃",
+"defVal": "默认 {v}",
+"rangeLate": "0 更晚/更浅",
+"rangeEarly": "100 更早/更深",
+"rangeNow": "0 立即",
+"rangeSmooth": "2000 平滑",
+"resetPid": "恢复 PID 默认",
+"pidNote": "仅作用于所选算法；不影响系统冷却。",
+"modeNote": "关墙会退出高性能；系统 cooling 仍会叠加。",
+"samplingRegion": "采样设置",
+"samplingTitle": "采样",
+"intervalTitle": "温度查询频率",
+"intervalSub": "查询间隔（ms），越小越快",
+"intervalAriaMs": "温度查询间隔（毫秒）",
+"intervalAria": "温度查询间隔",
+"samplingNote": "近墙 8℃ 内约 200ms；50ms 更耗电。",
+"perMs": "{v} ms/次",
+"perSec": "{v} s/次",
+"updateRegion": "模块更新",
+"updateTitle": "模块更新",
+"updateCheckSub": "检查 GitHub 新版本",
+"notChecked": "尚未检查更新",
+"updateCheck": "检查更新",
+"updateDownload": "下载更新包",
+"updateNote": "需联网；下载后在 KernelSU/SukiSU 模块页安装并重启。",
+"updateChecking": "正在检查…",
+"updateDownloading": "正在下载…",
+"downloaded": "已下载：{p}；到模块页安装并重启",
+"downloadedToast": "更新包已下载，请到模块页安装",
+"updateAvailable": "发现 v{latest}（当前 v{cur}）",
+"updateNoAsset": "发现 v{latest}，暂无安装包",
+"updateCurrent": "已是最新（v{cur}）",
+"updateNewer": "当前 v{cur} 较新",
+"updateCheckFail": "检查失败，请检查网络",
+"updateCheckFailDetail": "检查失败：{d}",
+"updateReadFail": "读取更新状态失败",
+"updateReadFailDetail": "读取更新失败：{d}",
+"updateParseFail": "返回无法解析",
+"updateDownloadFail": "下载失败，请检查网络",
+"updateDownloadFailDetail": "下载失败：{d}",
+"errNoUpdate": "没有可下载的更新",
+"errVersionChanged": "版本已变化，请重新检查",
+"errNotCurrent": "缓存包不是新版本，请重新检查",
+"errDownloadFailed": "下载失败，请检查网络",
+"errChecksum": "校验失败，请重试",
+"errInvalidZip": "安装包无效",
+"errSaveFailed": "保存失败",
+"currentVer": "当前 v{v}",
+"testRegion": "烤机自检",
+"testTitle": "烤机自检",
+"testSub": "15 秒满载，检测越墙降频与回墙",
+"testStart": "开始测试",
+"testRunningBtn": "测试中…",
+"testPhaseStarting": "准备中",
+"chartAria": "烤机温度与主频曲线",
+"chartEmpty": "烤机后显示曲线",
+"testStop": "停止测试",
+"copyReport": "复制报告",
+"testNote": "固定 15 秒，可随时停止，结束自动恢复；系统锁频时测试墙可能临时 70℃。",
+"chartTemp": "温度",
+"chartFreq": "主频",
+"chartWall": "墙",
+"chartTestWall": "测试墙",
+"chartTrip": "内核 trip",
+"chartPred": "预测",
+"chartLabelWall": "墙 {v}℃",
+"chartLabelTestWall": "测试墙 {v}℃",
+"chartLabelTrip": "trip {v}℃",
+"phaseStarting": "准备中",
+"phaseHeating": "加热中",
+"phaseHolding": "越墙观察",
+"phaseRecovering": "回墙观察",
+"phaseDone": "收尾",
+"verdictPass": "通过",
+"verdictWarn": "注意",
+"verdictFail": "失败",
+"verdictInconclusive": "无法判断",
+"verdictError": "错误",
+"verdictCancelled": "已停止",
+"verdictIncomplete": "未完成",
+"verdictNone": "未测试",
+"metaPeak": "峰值 {v}℃",
+"metaWall": "墙 {v}℃",
+"metaCrossed": "已越墙",
+"metaControl": "降频 {v}ms",
+"metaRecover": "回墙 {v}ms",
+"metaWallReduced": "测试墙 70℃",
+"metaBoost": "自动提速",
+"mPeak": "峰值",
+"mWall": "温度墙",
+"mOrigWall": "原温度墙",
+"mCrossed": "越墙",
+"mYes": "是",
+"mNo": "否",
+"mControl": "控制响应",
+"mRecoverLoaded": "带载回墙",
+"mFreqRelease": "频率释放",
+"mRecoverAfterStop": "停载后回墙",
+"mControlMode": "控制方式",
+"mControlModeVal": "独立测试墙",
+"mBoost": "自动提速",
+"mBoostOn": "生效",
+"mBoostByTestWall": "测试墙降频",
+"mBoostByGov": "governor 锁定",
+"mBoostBySystem": "系统限制",
+"mBoostOff": "未生效",
+"mTestWall": "测试墙",
+"mTestWallVal": "临时 70℃",
+"mCores": "负载核数",
+"mSamples": "采样数",
+"mComplete": "完整",
+"mIncomplete": "否（中断）",
+"mElapsed": "耗时",
+"rrRepeat": "系统反复写回",
+"rrOriginal": "原墙 ≤70℃",
+"wallReducedVal": "临时 70℃ · {r}",
+"sumPass": "越墙后 {c}ms 降频，{r}ms 回墙",
+"sumPassLow": "峰值 {p}℃，未越墙",
+"sumWarnNoFreq": "回墙 {r}ms，但频率未释放",
+"sumWarnHot": "控制 {c}ms，结束仍 ≥墙",
+"sumWarnSlow": "控制 {c}ms，回墙 {r}ms",
+"sumWarnNoRecover": "控制 {c}ms，15 秒未回墙",
+"sumWarnGeneric": "响应偏慢或未达标",
+"sumFail": "控制响应不达标",
+"sumFailSlow": "越墙后 {c}ms 才降频",
+"sumInconclusiveGov": "governor 被锁为 powersave",
+"sumInconclusiveLow": "峰值 {p}℃，距墙 {w}℃ 较远",
+"sumInconclusive": "无法验证越墙响应",
+"sumError": "测试出错",
+"sumCancelled": "测试已取消",
+"sumIncomplete": "中断：{ms}ms / {n} 次采样",
+"advPass": "控制与恢复正常",
+"advWarn": "可看下方指标",
+"advFail": "检查墙、权限与守护",
+"advInconclusive": "降墙或改善散热后重测",
+"advError": "重测并附诊断",
+"advCancelled": "可重新开始",
+"advIncomplete": "等满 15 秒再试",
+"testStatusFail": "测试状态读取失败",
+"noCopyRunning": "结束后再复制",
+"testCopied": "已复制报告",
+"testCopyFail": "复制失败，请展开诊断复制",
+"noTestResult": "暂无结果",
+"confirmTest": "CPU 满载约 15 秒并发热，可随时停止。继续？",
+"errDaemonDown": "守护未运行，无法测试",
+"errWallOffTest": "请先打开温控墙",
+"errAlreadyRunning": "已有测试进行中",
+"errNoTestScript": "缺少测试脚本，请重装",
+"errStartFail": "启动失败：{d}",
+"stopFailed": "停止失败：{d}",
+"zonesTitle": "CPU 温区",
+"diagTitle": "诊断数据",
+"diagPlaceholder": "展开后生成…",
+"refreshDiag": "刷新诊断",
+"copyBtn": "复制",
+"footKernel": "只读内核 trip；仅写 scaling_max_freq。",
+"authors": "开发者：Deepseek V4.1Flash, humanquark",
+"diagGenerating": "生成中…",
+"diagFail": "诊断生成失败：{d}\n确认模块已启用与 root 权限。",
+"diagCopied": "已复制诊断",
+"diagCopyFail": "复制失败，请长按手动复制",
+"stateThrottling": "限频中",
+"stateModerate": "调节中",
+"stateReleased": "已释放",
+"stateOff": "已关闭",
+"stateManual": "待手动启用",
+"stateUnknown": "无数据",
+"targetSub": "PID 目标 {t}℃ · 硬墙 {w}℃",
+"legacySub": "释放 {r}℃",
+"legacySub2": "≤ {r}℃ 全释放，{w}℃ 满限",
+"pidParam": "PID 参数",
+"pidUpdated": "{name} 已更新",
+"setFailed": "设置失败",
+"setFailedDetail": "设置失败：{d}",
+"pidResetDone": "PID 已恢复默认",
+"restoreFailedDetail": "恢复失败：{d}",
+"wallSet": "温度墙已设为 {v}℃",
+"wallUnchanged": "温度墙未改变",
+"intervalSet": "查询间隔已设为 {v}",
+"boostOnMsg": "高性能已开启（100%）",
+"boostOffMsg": "已恢复常规上限（90%）",
+"boostNeedWall": "先打开温控墙",
+"autogovOn": "已开启自动修复",
+"autogovOff": "已关闭自动修复",
+"algoSwitched": "算法：{a}",
+"switchFailed": "切换失败：{d}",
+"wallOffDone": "温控墙已关闭",
+"wallOnDone": "温控墙已打开",
+"testRunningWall": "烤机中，结束后再切换",
+"clusterLabel": "CPU 集群",
+"noCluster": "未发现 cpufreq",
+"clusterUpper": "上限 {v}",
+"clusterReq": "请求 {v}",
+"renderError": "渲染错误：{d}",
+"refreshFail": "读取状态失败：确认模块已启用与 root 权限；诊断可看日志。",
+"govRestored": "已恢复 {n} 个集群（{g}）",
+"govRepairFailed": "修复失败，检查 uperf/Scene 或省电模式",
+"confirmManualOn": "已查看诊断，手动启用温度墙？",
+"confirmWallOff": "关闭温度墙？系统 105℃ 仍生效，并退出高性能。",
+"confirmManualEnable": "已确认诊断并同意发送诊断？确认后手动启用。",
+"busyWait": "正在处理中，请稍候",
+"pidUnavailable": "旧版线性下 PID 不可用",
+"offUser": "手动关闭",
+"offSafety": "安全关闭",
+"badgeTitleManual": "查看诊断后点击手动启用",
+"badgeTitleReopen": "点击重新打开温控墙",
+"badgeTitleClose": "点击关闭温控墙",
+"testHintManual": "先确认诊断并手动启用墙",
+"warnManual": "预检发现未知逻辑，温度墙未启用。复制诊断并确认后手动启用。",
+"warnWallOff": "温度墙已关闭；系统 105℃ 仍生效，点顶部“已关闭”重开。",
+"warnNoSensor": "读取不到 CPU 温度；无读数时不限频。",
+"warnDaemon": "守护未运行；仅系统温控生效。",
+"warnWatchdog": "看门狗未运行；建议重启。",
+"govWarn": "CPU governor 为 {g}，锁在最低频；多来自其他性能模块或省电模式。",
+"govUperf": "检测到 uperf 目录；请检查 uperf/Scene 模式或停用。",
+"govOther": "请检查其他性能模块或省电模式。",
+"govAuto": "自动修复已开，最多 3 次。",
+"sysManual": "安全模式：未写入频率；请复制诊断确认。",
+"sysWallOffUser": "已停止调节；系统 cooling 仍生效。",
+"sysWallOffSafety": "安全关闭；系统 cooling 仍生效。",
+"sysTestBoost": "烤机自动提速中；结束自动恢复。",
+"sysBoost": "高性能 100%；墙与系统 cooling 仍生效。",
+"sysCool": "系统 cooling 限频中，遵守更低上限。",
+"sysClipped": "系统限频低于请求值，本模块不覆盖。",
+"sysGovPrefix": "governor 锁为 {g}；",
+"sysFallback": "预检用了最小回退（见诊断）；",
+"footUpdated": "更新于 {t} · 守护 {d} · 看门狗 {w}",
+"running": "运行中",
+"notRunning": "未运行",
+"ec_already_running": "已有任务运行",
+"ec_bad_algo": "算法参数无效",
+"ec_bad_autogov_switch": "自动修复开关参数无效",
+"ec_bad_boost": "高性能开关参数无效",
+"ec_bad_interval": "间隔参数无效",
+"ec_bad_pid_key": "PID 参数名无效",
+"ec_bad_pid_value": "PID 参数值无效",
+"ec_bad_strength": "强度参数无效",
+"ec_bad_wall": "温度墙值无效",
+"ec_bad_wall_switch": "墙开关参数无效",
+"ec_daemon_down": "守护未运行",
+"ec_governor_repair_failed": "governor 修复失败",
+"ec_no_test_script": "缺少测试脚本",
+"ec_out_of_range": "超出范围",
+"ec_remove_failed": "移除失败",
+"ec_retired_param": "参数已停用",
+"ec_test_running": "烤机进行中",
+"ec_wall_off": "温控墙已关闭",
+"ec_write_failed": "写入失败（权限或存储）",
+"scaleTarget": "目标 {v}℃",
+"manualDetailsWarnings": "预检提示：{v}",
+"manualDetailsDetail": "详情：{v}",
+"errNoKsuExec": "无命令通道",
+"pf_ok_fallback": "预检最小回退",
+"dl_no_update": "没有可下载的更新",
+"dl_version_changed": "版本已变化，请重新检查",
+"dl_not_checked": "尚未检查更新",
+"dl_not_current": "缓存包不是新版本",
+"dl_download_failed": "下载失败，请检查网络",
+"dl_checksum_failed": "校验失败，请重试",
+"dl_invalid_zip": "安装包无效",
+"dl_save_failed": "保存失败",
+"dl_check_failed": "检查失败，请检查网络"
+},
+"en": {
+"appTitle": "Thermal Wall",
+"heading": "Userspace Android Thermal Wall",
+"docTitle": "Thermal Wall · Userspace Android Thermal Control",
+"cmdExit": "exit {code}",
+"subtitleDefault": "Userspace thermal control",
+"themeToDark": "Switch to dark theme",
+"themeToLight": "Switch to light theme",
+"loading": "Loading",
+"badgeToggleOff": "Turn the wall off",
+"errNoKsu": "Open this page from the KernelSU/SukiSU manager WebUI.",
+"notConnected": "Disconnected",
+"errCmd": "Command error",
+"errTimeout": "Command timed out",
+"manualRegion": "Safety mode notice",
+"manualDetailsSummary": "Details",
+"manualEnable": "Enable wall anyway",
+"manualText": "Unknown thermal logic found; wall not enabled. Copy diagnostics, then enable manually.",
+"manualDetailsProfile": "Device: {p}",
+"manualDetailsZones": "Unexpected zones: {v}",
+"manualDetailsCooling": "Unexpected cooling: {v}",
+"manualDetailsLimiters": "Unexpected limiters: {v}",
+"manualNoDetails": "No specific items recorded",
+"manualReason": "Reason: {r}",
+"flagLoop": "Boot loop guard",
+"flagExternal": "External thermal process",
+"flagCpuLimit": "System limit present",
+"pf_ok": "Preflight OK",
+"pf_missing": "Preflight missing",
+"pf_none": "No preflight result",
+"pf_unknown": "Unknown reason",
+"pf_no_cluster": "No CPU clusters",
+"pf_too_many_clusters": "Too many CPU clusters",
+"pf_invalid_cluster_max": "Invalid cluster max freq",
+"pf_invalid_cluster_min": "Invalid cluster min freq",
+"pf_no_cpu_zone": "No CPU thermal zone",
+"pf_fallback_zone": "Fallback zone",
+"pf_unknown_zone_kind": "Unknown zone kind",
+"pf_unexpected_zone_naming": "Unexpected zone naming",
+"pf_active_unknown_thermal_limiter": "Unknown thermal limiter active",
+"pf_existing_thermal_or_frequency_limit": "Existing thermal/frequency limit",
+"pf_third_party_thermal_module": "Third-party thermal module",
+"pf_legacy_kernel_module": "Legacy kernel module",
+"pf_unsupported_xring": "Unsupported XRing",
+    "pf_preflight_failed": "Preflight failed",
+"summaryRegion": "Temperature and frequency",
+"cpuLabel": "CPU junction",
+"cpuLabelSensor": "{label} · {kind}",
+"repairGov": "Restore governor",
+"skPhysical": "physical",
+"skVendor": "vendor zone",
+"skSoc": "SoC sensor",
+"skFallback": "fallback sensor",
+"skUnknown": "unknown sensor",
+    "skNone": "no sensor",
+"wallRegion": "Thermal wall settings",
+"wallTitle": "Throttle wall",
+"wallSubInit": "Linear throttle above threshold",
+"applyWall": "Apply wall",
+"wallPending": "Pending: {v}°C",
+"maxNote": "Max 105°C; above that the system takes over.",
+"wallPidPid": "PID settings are under Advanced.",
+"wallPidLegacy": "Legacy: PID settings disabled.",
+"modeRegion": "Performance and algorithm",
+"modeTitle": "Performance & algorithm",
+"boostLabel": "High performance",
+"boostDesc": "Normal 90% / high 100%",
+"boostDescMax": "Normal 90% / high 100% (max {max})",
+"boostTitle": "High performance: 100% cap",
+"boostWarn": "Cap 90% → 100%; wall and system cooling still apply.",
+"boostHintWallOff": "Wall off: enable it first",
+"boostHintManual": "Unavailable in safety mode",
+"boostHintTest": "Test running; change later",
+"boostHintBackend": "Daemon or sensor unavailable",
+"autoGovTitle": "Auto-fix powersave governor",
+"autoGovSub": "Restore if locked to powersave, up to 3 times",
+"algoTitle": "Control algorithm",
+"algoPid": "PID",
+"algoLegacy": "Legacy linear",
+"algoSub": "PID tracks the wall closer; legacy for comparison",
+"advanced": "Advanced",
+"advSub": "Target / P / I / D / strength / time",
+"advTarget": "PID target",
+"advKp": "P gain",
+"advKi": "I gain",
+"advKd": "D gain",
+"advStrength": "Strength",
+"advTime": "Time constant",
+"scaleBelow10": "Wall−10°C",
+"scaleBelow1": "Wall−1°C",
+"defVal": "Default {v}",
+"rangeLate": "0 later/softer",
+"rangeEarly": "100 earlier/deeper",
+"rangeNow": "0 immediate",
+"rangeSmooth": "2000 smooth",
+"resetPid": "Reset PID defaults",
+"pidNote": "Affects the selected algo only; not system cooling.",
+"modeNote": "Turning the wall off exits high performance; system cooling still applies.",
+"samplingRegion": "Sampling",
+"samplingTitle": "Sampling",
+"intervalTitle": "Temperature polling",
+"intervalSub": "Interval (ms); lower is faster",
+"intervalAriaMs": "Temperature poll interval (ms)",
+"intervalAria": "Temperature poll interval",
+"samplingNote": "Near the wall (8°C) ~200 ms; 50 ms uses more power.",
+"perMs": "{v} ms/query",
+"perSec": "{v} s/query",
+"updateRegion": "Module update",
+"updateTitle": "Module update",
+"updateCheckSub": "Check GitHub for new versions",
+"notChecked": "Not checked",
+"updateCheck": "Check",
+"updateDownload": "Download",
+"updateNote": "Needs network; install the downloaded package in KernelSU/SukiSU and reboot.",
+"updateChecking": "Checking…",
+"updateDownloading": "Downloading…",
+"downloaded": "Downloaded: {p}; install in the manager and reboot",
+"downloadedToast": "Package downloaded; install it from the module page",
+"updateAvailable": "v{latest} available (current v{cur})",
+"updateNoAsset": "v{latest} found, no package",
+"updateCurrent": "Up to date (v{cur})",
+"updateNewer": "Current v{cur} is newer",
+"updateCheckFail": "Check failed; check network",
+"updateCheckFailDetail": "Check failed: {d}",
+"updateReadFail": "Update status read failed",
+"updateReadFailDetail": "Update read failed: {d}",
+"updateParseFail": "Unparseable response",
+"updateDownloadFail": "Download failed; check network",
+"updateDownloadFailDetail": "Download failed: {d}",
+"errNoUpdate": "No update to download",
+"errVersionChanged": "Version changed; recheck",
+"errNotCurrent": "Cached package is not newer; recheck",
+"errDownloadFailed": "Download failed; check network",
+"errChecksum": "Checksum failed; retry",
+"errInvalidZip": "Invalid package",
+"errSaveFailed": "Save failed",
+"currentVer": "Current v{v}",
+"testRegion": "Burn-in test",
+"testTitle": "Burn-in test",
+"testSub": "15 s full load; checks throttle and recovery",
+"testStart": "Start",
+"testRunningBtn": "Testing…",
+"testPhaseStarting": "Starting",
+"chartAria": "Test temperature and frequency chart",
+"chartEmpty": "Chart appears after a test",
+"testStop": "Stop",
+"copyReport": "Copy report",
+"testNote": "Fixed 15 s, stoppable anytime, settings restored; test wall may drop to 70°C if the system clips.",
+"chartTemp": "Temp",
+"chartFreq": "Freq",
+"chartWall": "Wall",
+"chartTestWall": "Test wall",
+"chartTrip": "Kernel trip",
+"chartPred": "Predicted",
+"chartLabelWall": "Wall {v}°C",
+"chartLabelTestWall": "Test wall {v}°C",
+"chartLabelTrip": "trip {v}°C",
+"phaseStarting": "Starting",
+"phaseHeating": "Heating",
+"phaseHolding": "Holding",
+"phaseRecovering": "Recovering",
+"phaseDone": "Finishing",
+"verdictPass": "Pass",
+"verdictWarn": "Warn",
+"verdictFail": "Fail",
+"verdictInconclusive": "Inconclusive",
+"verdictError": "Error",
+"verdictCancelled": "Cancelled",
+"verdictIncomplete": "Incomplete",
+"verdictNone": "Untested",
+"metaPeak": "Peak {v}°C",
+"metaWall": "Wall {v}°C",
+"metaCrossed": "Crossed",
+"metaControl": "Throttle {v} ms",
+"metaRecover": "Return {v} ms",
+"metaWallReduced": "Test wall 70°C",
+"metaBoost": "Boost on",
+"mPeak": "Peak",
+"mWall": "Wall",
+"mOrigWall": "Old wall",
+"mCrossed": "Crossed",
+"mYes": "Yes",
+"mNo": "No",
+"mControl": "Control",
+"mRecoverLoaded": "Loaded return",
+"mFreqRelease": "Freq release",
+"mRecoverAfterStop": "Idle return",
+"mControlMode": "Controller",
+"mControlModeVal": "Test wall only",
+"mBoost": "Boost",
+"mBoostOn": "Active",
+"mBoostByTestWall": "Test wall throttling",
+"mBoostByGov": "Governor locked",
+"mBoostBySystem": "System limit",
+"mBoostOff": "Inactive",
+"mTestWall": "Test wall",
+"mTestWallVal": "Temp 70°C",
+"mCores": "Loaded cores",
+"mSamples": "Samples",
+"mComplete": "Complete",
+"mIncomplete": "No (interrupted)",
+"mElapsed": "Elapsed",
+"rrRepeat": "System rewrites",
+"rrOriginal": "Original wall ≤70°C",
+"wallReducedVal": "Temp 70°C · {r}",
+"sumPass": "Throttled in {c} ms, back in {r} ms",
+"sumPassLow": "Peak {p}°C, below wall",
+"sumWarnNoFreq": "Return {r} ms, frequency not released",
+"sumWarnHot": "Control {c} ms, ends at/above wall",
+"sumWarnSlow": "Control {c} ms, return {r} ms",
+"sumWarnNoRecover": "Control {c} ms, no return in 15 s",
+"sumWarnGeneric": "Slow or incomplete response",
+"sumFail": "Control response out of spec",
+"sumFailSlow": "Throttle took {c} ms",
+"sumInconclusiveGov": "governor locked to powersave",
+"sumInconclusiveLow": "Peak {p}°C, far from wall {w}°C",
+"sumInconclusive": "Could not verify response",
+"sumError": "Test error",
+"sumCancelled": "Test cancelled",
+"sumIncomplete": "Interrupted: {ms} ms / {n} samples",
+"advPass": "Control and recovery OK",
+"advWarn": "See metrics below",
+"advFail": "Check wall, root, daemon",
+"advInconclusive": "Lower wall or cool better, retest",
+"advError": "Retest; attach diagnostics",
+"advCancelled": "You can restart",
+"advIncomplete": "Wait the full 15 s",
+"testStatusFail": "Test status read failed",
+"noCopyRunning": "Copy after it ends",
+"testCopied": "Report copied",
+"testCopyFail": "Copy failed; use Diagnostics",
+"noTestResult": "No result",
+"confirmTest": "CPU full load ~15 s; it heats up, stoppable anytime. Continue?",
+"errDaemonDown": "Daemon down; cannot test",
+"errWallOffTest": "Enable the wall first",
+"errAlreadyRunning": "Test already running",
+"errNoTestScript": "Test script missing; reinstall",
+"errStartFail": "Start failed: {d}",
+"stopFailed": "Stop failed: {d}",
+"zonesTitle": "CPU zones",
+"diagTitle": "Diagnostics",
+"diagPlaceholder": "Expand to generate…",
+"refreshDiag": "Refresh",
+"copyBtn": "Copy",
+"footKernel": "Kernel trip is read-only; only scaling_max_freq is written.",
+"authors": "Authors: Deepseek V4.1Flash, humanquark",
+"diagGenerating": "Generating…",
+"diagFail": "Diagnostics failed: {d}\nCheck the module is enabled and root is available.",
+"diagCopied": "Diagnostics copied",
+"diagCopyFail": "Copy failed; long-press to copy",
+"stateThrottling": "Throttling",
+"stateModerate": "Regulating",
+"stateReleased": "Released",
+"stateOff": "Off",
+"stateManual": "Manual enable needed",
+"stateUnknown": "No data",
+"targetSub": "PID target {t}°C · wall {w}°C",
+"legacySub": "Release {r}°C",
+"legacySub2": "Full release ≤{r}°C, max limit at {w}°C",
+"pidParam": "PID parameter",
+"pidUpdated": "{name} updated",
+"setFailed": "Failed",
+"setFailedDetail": "Failed: {d}",
+"pidResetDone": "PID defaults restored",
+"restoreFailedDetail": "Restore failed: {d}",
+"wallSet": "Wall set to {v}°C",
+"wallUnchanged": "Wall unchanged",
+"intervalSet": "Poll interval set to {v}",
+"boostOnMsg": "High performance on (100%)",
+"boostOffMsg": "Normal cap restored (90%)",
+"boostNeedWall": "Enable the wall first",
+"autogovOn": "Auto-fix on",
+"autogovOff": "Auto-fix off",
+"algoSwitched": "Algorithm: {a}",
+"switchFailed": "Switch failed: {d}",
+"wallOffDone": "Wall off",
+"wallOnDone": "Wall on",
+"testRunningWall": "Test running; try later",
+"clusterLabel": "CPU cluster",
+"noCluster": "No cpufreq policy",
+"clusterUpper": "Cap {v}",
+"clusterReq": "Request {v}",
+"renderError": "Render error: {d}",
+"refreshFail": "Status read failed: check the module and root; see Diagnostics.",
+"govRestored": "Restored {n} clusters ({g})",
+"govRepairFailed": "Repair failed; check uperf/Scene or power saver",
+"confirmManualOn": "Diagnostics reviewed; enable the wall manually?",
+"confirmWallOff": "Turn the wall off? System 105°C stays; high performance exits.",
+"confirmManualEnable": "Diagnostics confirmed and sent? This enables the wall manually.",
+"busyWait": "Busy, please wait",
+"pidUnavailable": "PID unavailable in legacy",
+"offUser": "Off (manual)",
+"offSafety": "Off (safety)",
+"badgeTitleManual": "Review diagnostics, then tap to enable",
+"badgeTitleReopen": "Tap to turn the wall on",
+"badgeTitleClose": "Tap to turn the wall off",
+"testHintManual": "Confirm diagnostics and enable the wall",
+"warnManual": "Unknown logic found; wall not enabled. Copy diagnostics and enable manually.",
+"warnWallOff": "Wall off; system 105°C still applies. Tap the badge to re-enable.",
+"warnNoSensor": "No CPU temperature reading; no throttling without data.",
+"warnDaemon": "Daemon down; only system thermal applies.",
+"warnWatchdog": "Watchdog down; reboot advised.",
+"govWarn": "Governor is {g}, CPU pinned low; usually another perf module or power saver.",
+"govUperf": "uperf detected; check uperf/Scene mode or disable it.",
+"govOther": "Check other perf modules or power saver.",
+"govAuto": "Auto-fix on, up to 3 tries.",
+"sysManual": "Safety mode: frequencies untouched; copy diagnostics first.",
+"sysWallOffUser": "Control stopped; system cooling applies.",
+"sysWallOffSafety": "Off for safety; system cooling applies.",
+"sysTestBoost": "Test boost active; restored after the test.",
+"sysBoost": "High perf 100%; wall and system cooling still apply.",
+"sysCool": "System cooling throttling; lower cap respected.",
+"sysClipped": "System cap below request; not overridden.",
+"sysGovPrefix": "Governor locked to {g}; ",
+"sysFallback": "Minimal preflight fallback used (see diagnostics); ",
+"footUpdated": "Updated {t} · daemon {d} · watchdog {w}",
+"running": "on",
+"notRunning": "off",
+"ec_already_running": "Already running",
+"ec_bad_algo": "Invalid algorithm",
+"ec_bad_autogov_switch": "Invalid auto-fix switch",
+"ec_bad_boost": "Invalid boost switch",
+"ec_bad_interval": "Invalid interval",
+"ec_bad_pid_key": "Invalid PID key",
+"ec_bad_pid_value": "Invalid PID value",
+"ec_bad_strength": "Invalid strength",
+"ec_bad_wall": "Invalid wall value",
+"ec_bad_wall_switch": "Invalid wall switch",
+"ec_daemon_down": "Daemon down",
+"ec_governor_repair_failed": "Governor repair failed",
+"ec_no_test_script": "Test script missing",
+"ec_out_of_range": "Out of range",
+"ec_remove_failed": "Remove failed",
+"ec_retired_param": "Parameter retired",
+"ec_test_running": "Test running",
+"ec_wall_off": "Wall off",
+"ec_write_failed": "Write failed",
+"scaleTarget": "Target {v}°C",
+"manualDetailsWarnings": "Preflight warnings: {v}",
+"manualDetailsDetail": "Detail: {v}",
+"errNoKsuExec": "No command channel",
+"pf_ok_fallback": "Preflight fallback",
+"dl_no_update": "No update to download",
+"dl_version_changed": "Version changed; recheck",
+"dl_not_checked": "Not checked yet",
+"dl_not_current": "Cached package is not newer",
+"dl_download_failed": "Download failed; check network",
+"dl_checksum_failed": "Checksum failed; retry",
+"dl_invalid_zip": "Invalid package",
+"dl_save_failed": "Save failed",
+"dl_check_failed": "Check failed; check network"
+},
+"ar": {
+"appTitle": "الجدار الحراري",
+"heading": "جدار أندرويد الحراري",
+"docTitle": "الجدار الحراري · تحكم حراري في فضاء المستخدم",
+"cmdExit": "رمز الخروج {code}",
+"subtitleDefault": "تحكم حراري في فضاء المستخدم",
+"themeToDark": "التبديل إلى الوضع الداكن",
+"themeToLight": "التبديل إلى الوضع الفاتح",
+"loading": "جارٍ القراءة",
+"badgeToggleOff": "إيقاف الجدار الحراري",
+"errNoKsu": "افتح هذه الصفحة من واجهة WebUI في مدير KernelSU/SukiSU.",
+"notConnected": "غير متصل",
+"errCmd": "خطأ في الأمر",
+"errTimeout": "انتهت مهلة الأمر",
+"manualRegion": "تنبيه الوضع الآمن",
+"manualDetailsSummary": "التفاصيل",
+"manualEnable": "تفعيل الجدار رغم ذلك",
+"manualText": "منطق حراري غير معروف؛ الجدار غير مفعّل. انسخ التشخيص ثم فعّله يدوياً.",
+"manualDetailsProfile": "الجهاز: {p}",
+"manualDetailsZones": "مناطق غير متوقعة: {v}",
+"manualDetailsCooling": "تبريد غير متوقع: {v}",
+"manualDetailsLimiters": "محدّدات غير متوقعة: {v}",
+"manualNoDetails": "لم تُسجل عناصر محددة",
+"manualReason": "السبب: {r}",
+"flagLoop": "حماية حلقة الإقلاع",
+"flagExternal": "عملية حرارية خارجية",
+"flagCpuLimit": "حد نظامي موجود",
+"pf_ok": "الفحص سليم",
+"pf_missing": "الفحص مفقود",
+"pf_none": "لا نتيجة فحص",
+"pf_unknown": "سبب غير معروف",
+"pf_no_cluster": "لا مجموعات CPU",
+"pf_too_many_clusters": "مجموعات CPU كثيرة",
+"pf_invalid_cluster_max": "تردد أقصى غير صالح",
+"pf_invalid_cluster_min": "تردد أدنى غير صالح",
+"pf_no_cpu_zone": "لا منطقة CPU حرارية",
+"pf_fallback_zone": "منطقة بديلة",
+"pf_unknown_zone_kind": "نوع منطقة غير معروف",
+"pf_unexpected_zone_naming": "تسمية مناطق غير متوقعة",
+"pf_active_unknown_thermal_limiter": "محدّد حراري غير معروف نشط",
+"pf_existing_thermal_or_frequency_limit": "حد حراري/ترددي موجود",
+"pf_third_party_thermal_module": "وحدة حرارية من طرف ثالث",
+"pf_legacy_kernel_module": "وحدة نواة قديمة",
+"pf_unsupported_xring": "XRing غير مدعوم",
+    "pf_preflight_failed": "فشل الفحص المسبق",
+"summaryRegion": "الحرارة والتردد",
+"cpuLabel": "حرارة وصلة CPU",
+"cpuLabelSensor": "{label} · {kind}",
+"repairGov": "استعادة governor",
+"skPhysical": "حساس فعلي",
+"skVendor": "منطقة الشركة",
+"skSoc": "حساس SoC",
+"skFallback": "حساس بديل",
+"skUnknown": "حساس غير معروف",
+    "skNone": "لا مستشعر",
+"wallRegion": "إعدادات الجدار الحراري",
+"wallTitle": "جدار الخفض",
+"wallSubInit": "خفض خطي فوق العتبة",
+"applyWall": "تطبيق الجدار",
+"wallPending": "معلّق: {v}°م",
+"maxNote": "الحد 105°م؛ فوقه يتولى النظام التحكم.",
+"wallPidPid": "تُضبط إعدادات PID في الإعدادات المتقدمة.",
+"wallPidLegacy": "الوضع القديم: إعدادات PID معطلة.",
+"modeRegion": "الأداء والخوارزمية",
+"modeTitle": "الأداء والخوارزمية",
+"boostLabel": "الأداء العالي",
+"boostDesc": "عادي 90% / عالٍ 100%",
+"boostDescMax": "عادي 90% / عالٍ 100% (الأقصى {max})",
+"boostTitle": "الأداء العالي: حد 100%",
+"boostWarn": "الحد 90% → 100%؛ الجدار والتبريد النظامي فعّالان.",
+"boostHintWallOff": "الجدار متوقف: فعّله أولاً",
+"boostHintManual": "غير متاح في الوضع الآمن",
+"boostHintTest": "أثناء الاختبار؛ غيّر لاحقاً",
+"boostHintBackend": "الخادم أو الحرارة غير متاح",
+"autoGovTitle": "إصلاح governor تلقائياً",
+"autoGovSub": "استعادة عند القفل على powersave، حتى 3 مرات",
+"algoTitle": "خوارزمية التحكم",
+"algoPid": "PID",
+"algoLegacy": "الخطي القديم",
+"algoSub": "PID أقرب للجدار؛ القديم للمقارنة",
+"advanced": "متقدم",
+"advSub": "الهدف / P / I / D / الشدة / الوقت",
+"advTarget": "هدف PID",
+"advKp": "كسب P",
+"advKi": "كسب I",
+"advKd": "كسب D",
+"advStrength": "قوة الخفض",
+"advTime": "زمن الخفض",
+"scaleBelow10": "الجدار−10°م",
+"scaleBelow1": "الجدار−1°م",
+"defVal": "افتراضي {v}",
+"rangeLate": "0 أبطأ/أخف",
+"rangeEarly": "100 أبكر/أقوى",
+"rangeNow": "0 فوري",
+"rangeSmooth": "2000 سلس",
+"resetPid": "استعادة افتراضيات PID",
+"pidNote": "يؤثر على الخوارزمية المختارة فقط؛ لا على التبريد النظامي.",
+"modeNote": "إيقاف الجدار ينهي الأداء العالي؛ التبريد النظامي يبقى.",
+"samplingRegion": "أخذ العينات",
+"samplingTitle": "العينات",
+"intervalTitle": "معدل قراءة الحرارة",
+"intervalSub": "الفاصل (ms)؛ الأصغر أسرع",
+"intervalAriaMs": "فاصل قراءة الحرارة (مللي ثانية)",
+"intervalAria": "فاصل قراءة الحرارة",
+"samplingNote": "قرب الجدار (8°م) ~200ms؛ 50ms أثقل.",
+"perMs": "{v} مللي/قراءة",
+"perSec": "{v} ث/قراءة",
+"updateRegion": "تحديث الوحدة",
+"updateTitle": "تحديث الوحدة",
+"updateCheckSub": "تحقق من GitHub",
+"notChecked": "لم يُفحص بعد",
+"updateCheck": "تحقق",
+"updateDownload": "تنزيل",
+"updateNote": "يحتاج اتصالاً؛ ثبّت الحزمة من KernelSU/SukiSU وأعد التشغيل.",
+"updateChecking": "جارٍ الفحص…",
+"updateDownloading": "جارٍ التنزيل…",
+"downloaded": "نُزّل: {p}؛ ثبّته من المدير وأعد التشغيل",
+"downloadedToast": "نُزّلت الحزمة؛ ثبّتها من صفحة الوحدة",
+"updateAvailable": "يتوفر v{latest} (الحالي v{cur})",
+"updateNoAsset": "وُجد v{latest} بلا حزمة",
+"updateCurrent": "محدّث (v{cur})",
+"updateNewer": "الحالي v{cur} أحدث",
+"updateCheckFail": "فشل الفحص؛ تحقق من الشبكة",
+"updateCheckFailDetail": "فشل الفحص: {d}",
+"updateReadFail": "تعذّرت قراءة حالة التحديث",
+"updateReadFailDetail": "فشل قراءة التحديث: {d}",
+"updateParseFail": "استجابة غير صالحة",
+"updateDownloadFail": "فشل التنزيل؛ تحقق من الشبكة",
+"updateDownloadFailDetail": "فشل التنزيل: {d}",
+"errNoUpdate": "لا تحديث للتنزيل",
+"errVersionChanged": "تغيّر الإصدار؛ أعد الفحص",
+"errNotCurrent": "الحزمة المخزنة ليست أحدث؛ أعد الفحص",
+"errDownloadFailed": "فشل التنزيل؛ تحقق من الشبكة",
+"errChecksum": "فشل التحقق؛ أعد المحاولة",
+"errInvalidZip": "الحزمة غير صالحة",
+"errSaveFailed": "فشل الحفظ",
+"currentVer": "الحالي v{v}",
+"testRegion": "اختبار الضغط",
+"testTitle": "اختبار الضغط",
+"testSub": "حمل كامل 15 ثانية؛ يفحص الخفض والعودة",
+"testStart": "ابدأ",
+"testRunningBtn": "جارٍ…",
+"testPhaseStarting": "التحضير",
+"chartAria": "مخطط الحرارة والتردد",
+"chartEmpty": "يظهر المخطط بعد الاختبار",
+"testStop": "إيقاف",
+"copyReport": "نسخ التقرير",
+"testNote": "15 ثانية ثابتة، يمكن الإيقاف، وتُستعاد الإعدادات؛ قد ينخفض جدار الاختبار إلى 70°م إن قيّده النظام.",
+"chartTemp": "الحرارة",
+"chartFreq": "التردد",
+"chartWall": "الجدار",
+"chartTestWall": "جدار الاختبار",
+"chartTrip": "trip النواة",
+"chartPred": "متوقع",
+"chartLabelWall": "الجدار {v}°م",
+"chartLabelTestWall": "جدار الاختبار {v}°م",
+"chartLabelTrip": "trip {v}°م",
+"phaseStarting": "التحضير",
+"phaseHeating": "تسخين",
+"phaseHolding": "فوق الجدار",
+"phaseRecovering": "تعافٍ",
+"phaseDone": "إنهاء",
+"verdictPass": "نجاح",
+"verdictWarn": "تحذير",
+"verdictFail": "فشل",
+"verdictInconclusive": "غير حاسم",
+"verdictError": "خطأ",
+"verdictCancelled": "أُلغي",
+"verdictIncomplete": "غير مكتمل",
+"verdictNone": "لم يُختبر",
+"metaPeak": "الذروة {v}°م",
+"metaWall": "الجدار {v}°م",
+"metaCrossed": "تجاوز",
+"metaControl": "خفض {v} ms",
+"metaRecover": "عودة {v} ms",
+"metaWallReduced": "جدار الاختبار 70°م",
+"metaBoost": "تسريع تلقائي",
+"mPeak": "الذروة",
+"mWall": "الجدار",
+"mOrigWall": "الجدار السابق",
+"mCrossed": "التجاوز",
+"mYes": "نعم",
+"mNo": "لا",
+"mControl": "الاستجابة",
+"mRecoverLoaded": "عودة تحت الحمل",
+"mFreqRelease": "تحرير التردد",
+"mRecoverAfterStop": "عودة بعد التوقف",
+"mControlMode": "المتحكم",
+"mControlModeVal": "جدار اختبار",
+"mBoost": "التسريع",
+"mBoostOn": "فعّال",
+"mBoostByTestWall": "خفض جدار الاختبار",
+"mBoostByGov": "governor مقفل",
+"mBoostBySystem": "حد النظام",
+"mBoostOff": "غير فعّال",
+"mTestWall": "جدار الاختبار",
+"mTestWallVal": "مؤقت 70°م",
+"mCores": "الأنوية المحمّلة",
+"mSamples": "العينات",
+"mComplete": "مكتمل",
+"mIncomplete": "لا (مقاطع)",
+"mElapsed": "المدة",
+"rrRepeat": "كتابة النظام المتكررة",
+"rrOriginal": "الجدار الأصلي ≤70°م",
+"wallReducedVal": "مؤقت 70°م · {r}",
+"sumPass": "خفض خلال {c} ms، عاد خلال {r} ms",
+"sumPassLow": "الذروة {p}°م دون الجدار",
+"sumWarnNoFreq": "عاد {r} ms لكن التردد لم يُحرر",
+"sumWarnHot": "تحكم {c} ms، النهاية ≥الجدار",
+"sumWarnSlow": "تحكم {c} ms، عودة {r} ms",
+"sumWarnNoRecover": "تحكم {c} ms دون عودة في 15 ث",
+"sumWarnGeneric": "استجابة بطيئة",
+"sumFail": "الاستجابة خارج المواصفة",
+"sumFailSlow": "الخفض استغرق {c} ms",
+"sumInconclusiveGov": "governor مقفل على powersave",
+"sumInconclusiveLow": "الذروة {p}°م بعيدة عن {w}°م",
+"sumInconclusive": "تعذّر التحقق",
+"sumError": "خطأ في الاختبار",
+"sumCancelled": "أُلغي الاختبار",
+"sumIncomplete": "قوطع: {ms} ms / {n} عينة",
+"advPass": "التحكم والتعافي سليمان",
+"advWarn": "راجع القياسات أدناه",
+"advFail": "تحقق من الجدار والصلاحيات والخادم",
+"advInconclusive": "اخفض الجدار أو حسّن التبريد",
+"advError": "أعد الاختبار وأرفق التشخيص",
+"advCancelled": "يمكنك الإعادة",
+"advIncomplete": "انتظر 15 ثانية كاملة",
+"testStatusFail": "تعذّرت قراءة حالة الاختبار",
+"noCopyRunning": "انسخ بعد الانتهاء",
+"testCopied": "نُسخ التقرير",
+"testCopyFail": "فشل النسخ؛ استخدم التشخيص",
+"noTestResult": "لا نتيجة",
+"confirmTest": "حمل CPU كامل ~15 ث ويسخن؛ يمكن الإيقاف. متابعة؟",
+"errDaemonDown": "الخادم متوقف؛ لا اختبار",
+"errWallOffTest": "فعّل الجدار أولاً",
+"errAlreadyRunning": "اختبار جارٍ",
+"errNoTestScript": "سكربت الاختبار مفقود؛ أعد التثبيت",
+"errStartFail": "فشل البدء: {d}",
+"stopFailed": "فشل الإيقاف: {d}",
+"zonesTitle": "مناطق CPU الحرارية",
+"diagTitle": "التشخيص",
+"diagPlaceholder": "يُنشأ عند الفتح…",
+"refreshDiag": "تحديث",
+"copyBtn": "نسخ",
+"footKernel": "قراءة trip فقط؛ يُكتب scaling_max_freq فقط.",
+"authors": "المطوّرون: Deepseek V4.1Flash, humanquark",
+"diagGenerating": "جارٍ الإنشاء…",
+"diagFail": "فشل التشخيص: {d}\nتحقق من تفعيل الوحدة وتوفر root.",
+"diagCopied": "نُسخ التشخيص",
+"diagCopyFail": "فشل النسخ؛ انسخ يدوياً",
+"stateThrottling": "خفض",
+"stateModerate": "تنظيم",
+"stateReleased": "مُحرَّر",
+"stateOff": "متوقف",
+"stateManual": "يلزم تفعيل يدوي",
+"stateUnknown": "لا بيانات",
+"targetSub": "هدف PID {t}°م · الجدار {w}°م",
+"legacySub": "التحرير {r}°م",
+"legacySub2": "تحرير كامل ≤{r}°م، الحد {w}°م",
+"pidParam": "معامل PID",
+"pidUpdated": "تم تحديث {name}",
+"setFailed": "فشل الضبط",
+"setFailedDetail": "فشل الضبط: {d}",
+"pidResetDone": "استُعيدت افتراضيات PID",
+"restoreFailedDetail": "فشل الاستعادة: {d}",
+"wallSet": "ضُبط الجدار على {v}°م",
+"wallUnchanged": "لم يتغير الجدار",
+"intervalSet": "فُصلت القراءة على {v}",
+"boostOnMsg": "الأداء العالي مُفعّل (100%)",
+"boostOffMsg": "استُعيد الحد العادي (90%)",
+"boostNeedWall": "فعّل الجدار أولاً",
+"autogovOn": "الإصلاح التلقائي مفعّل",
+"autogovOff": "الإصلاح التلقائي متوقف",
+"algoSwitched": "الخوارزمية: {a}",
+"switchFailed": "فشل التبديل: {d}",
+"wallOffDone": "أُوقف الجدار",
+"wallOnDone": "أُشغل الجدار",
+"testRunningWall": "أثناء الاختبار؛ لاحقاً",
+"clusterLabel": "مجموعة CPU",
+"noCluster": "لا سياسة cpufreq",
+"clusterUpper": "الحد {v}",
+"clusterReq": "الطلب {v}",
+"renderError": "خطأ عرض: {d}",
+"refreshFail": "فشل قراءة الحالة: تحقق من الوحدة وroot؛ راجع التشخيص.",
+"govRestored": "استُعيدت {n} مجموعات ({g})",
+"govRepairFailed": "فشل الإصلاح؛ تحقق من uperf/Scene أو التوفير",
+"confirmManualOn": "راجعت التشخيص؛ أفعّل الجدار يدوياً؟",
+"confirmWallOff": "إيقاف الجدار؟ حماية 105°م تبقى وينتهي الأداء العالي.",
+"confirmManualEnable": "تأكيد التشخيص وإرساله؟ سيُفعّل الجدار يدوياً.",
+"busyWait": "مشغول؛ انتظر",
+"pidUnavailable": "PID غير متاح في الوضع القديم",
+"offUser": "متوقف يدوياً",
+"offSafety": "متوقف للسلامة",
+"badgeTitleManual": "راجع التشخيص ثم اضغط للتفعيل",
+"badgeTitleReopen": "اضغط لإعادة تشغيل الجدار",
+"badgeTitleClose": "اضغط لإيقاف الجدار",
+"testHintManual": "أكّد التشخيص وفعّل الجدار",
+"warnManual": "منطق غير معروف؛ الجدار غير مفعّل. انسخ التشخيص وفعّله يدوياً.",
+"warnWallOff": "الجدار متوقف؛ حماية 105°م للنظام فعّالة. اضغط الشارة لإعادة التشغيل.",
+"warnNoSensor": "لا قراءة لحرارة CPU؛ لا خفض بدون بيانات.",
+"warnDaemon": "الخادم متوقف؛ التحكم النظامي فقط.",
+"warnWatchdog": "المراقب متوقف؛ يُنصح بإعادة التشغيل.",
+"govWarn": "الـ governor هو {g} والتردد مثبّت أدنى؛ غالباً من وحدة أداء أو توفير طاقة.",
+"govUperf": "وُجد uperf؛ تحقق من وضعه أو عطّله.",
+"govOther": "تحقق من وحدات الأداء أو توفير الطاقة.",
+"govAuto": "الإصلاح التلقائي مفعّل، حتى 3 محاولات.",
+"sysManual": "الوضع الآمن: الترددات دون تغيير؛ انسخ التشخيص.",
+"sysWallOffUser": "توقف التحكم؛ التبريد النظامي فعّال.",
+"sysWallOffSafety": "إيقاف للسلامة؛ التبريد النظامي فعّال.",
+"sysTestBoost": "تسريع الاختبار فعّال؛ يُستعاد بعده.",
+"sysBoost": "أداء عالٍ 100%؛ الجدار والتبريد النظامي فعّالان.",
+"sysCool": "تبريد النظام يخفض؛ يُحترم الحد الأدنى.",
+"sysClipped": "حد النظام أدنى من الطلب؛ لا يُتجاوز.",
+"sysGovPrefix": "governor مقفل على {g}؛ ",
+"sysFallback": "استُخدم فحص بديل أدنى (راجع التشخيص)؛ ",
+"footUpdated": "تحديث {t} · الخادم {d} · المراقب {w}",
+"running": "يعمل",
+"notRunning": "متوقف",
+"ec_already_running": "يعمل بالفعل",
+"ec_bad_algo": "خوارزمية غير صالحة",
+"ec_bad_autogov_switch": "قيمة تبديل الإصلاح غير صالحة",
+"ec_bad_boost": "قيمة تبديل الأداء غير صالحة",
+"ec_bad_interval": "فاصل غير صالح",
+"ec_bad_pid_key": "اسم معامل PID غير صالح",
+"ec_bad_pid_value": "قيمة معامل PID غير صالحة",
+"ec_bad_strength": "قوة غير صالحة",
+"ec_bad_wall": "قيمة جدار غير صالحة",
+"ec_bad_wall_switch": "قيمة تبديل الجدار غير صالحة",
+"ec_daemon_down": "الخادم متوقف",
+"ec_governor_repair_failed": "فشل إصلاح governor",
+"ec_no_test_script": "سكربت الاختبار مفقود",
+"ec_out_of_range": "خارج النطاق",
+"ec_remove_failed": "فشل الإزالة",
+"ec_retired_param": "المعامل متوقف",
+"ec_test_running": "الاختبار جارٍ",
+"ec_wall_off": "الجدار متوقف",
+"ec_write_failed": "فشل الكتابة",
+"scaleTarget": "الهدف {v}°م",
+"manualDetailsWarnings": "تحذيرات الفحص: {v}",
+"manualDetailsDetail": "التفاصيل: {v}",
+"errNoKsuExec": "لا قناة أوامر",
+"pf_ok_fallback": "فحص بديل",
+"dl_no_update": "لا تحديث للتنزيل",
+"dl_version_changed": "تغيّر الإصدار؛ أعد الفحص",
+"dl_not_checked": "لم يُفحص بعد",
+"dl_not_current": "الحزمة المخزنة ليست أحدث",
+"dl_download_failed": "فشل التنزيل؛ تحقق من الشبكة",
+"dl_checksum_failed": "فشل التحقق؛ أعد المحاولة",
+"dl_invalid_zip": "الحزمة غير صالحة",
+"dl_save_failed": "فشل الحفظ",
+"dl_check_failed": "فشل الفحص؛ تحقق من الشبكة"
+},
+"fr": {
+"appTitle": "Mur thermique",
+"heading": "Mur thermique Android",
+"docTitle": "Mur thermique · Contrôle thermique Android",
+"cmdExit": "code {code}",
+"subtitleDefault": "Contrôle thermique en espace utilisateur",
+"themeToDark": "Passer au thème sombre",
+"themeToLight": "Passer au thème clair",
+"loading": "Chargement",
+"badgeToggleOff": "Désactiver le mur",
+"errNoKsu": "Ouvrez cette page depuis le WebUI du gestionnaire KernelSU/SukiSU.",
+"notConnected": "Déconnecté",
+"errCmd": "Erreur de commande",
+"errTimeout": "Délai dépassé",
+"manualRegion": "Avis de mode sécurité",
+"manualDetailsSummary": "Détails",
+"manualEnable": "Activer le mur quand même",
+"manualText": "Logique thermique inconnue ; mur inactif. Copiez les diagnostics puis activez-le manuellement.",
+"manualDetailsProfile": "Appareil : {p}",
+"manualDetailsZones": "Zones inattendues : {v}",
+"manualDetailsCooling": "Composants inattendus : {v}",
+"manualDetailsLimiters": "Limiteurs inattendus : {v}",
+"manualNoDetails": "Aucun détail enregistré",
+"manualReason": "Raison : {r}",
+"flagLoop": "Protection boucle",
+"flagExternal": "Processus thermique externe",
+"flagCpuLimit": "Limite système présente",
+"pf_ok": "Précontrôle OK",
+"pf_missing": "Précontrôle absent",
+"pf_none": "Aucun précontrôle",
+"pf_unknown": "Raison inconnue",
+"pf_no_cluster": "Aucun cluster CPU",
+"pf_too_many_clusters": "Trop de clusters CPU",
+"pf_invalid_cluster_max": "Fréq. max cluster invalide",
+"pf_invalid_cluster_min": "Fréq. min cluster invalide",
+"pf_no_cpu_zone": "Aucune zone CPU",
+"pf_fallback_zone": "Zone de repli",
+"pf_unknown_zone_kind": "Type de zone inconnu",
+"pf_unexpected_zone_naming": "Nommage de zone inattendu",
+"pf_active_unknown_thermal_limiter": "Limiteur thermique inconnu actif",
+"pf_existing_thermal_or_frequency_limit": "Limite thermique/fréquence existante",
+"pf_third_party_thermal_module": "Module thermique tiers",
+"pf_legacy_kernel_module": "Ancien module noyau",
+"pf_unsupported_xring": "XRing non pris en charge",
+    "pf_preflight_failed": "Échec du précontrôle",
+"summaryRegion": "Température et fréquence",
+"cpuLabel": "Jonction CPU",
+"cpuLabelSensor": "{label} · {kind}",
+"repairGov": "Restaurer governor",
+"skPhysical": "physique",
+"skVendor": "zone fabricant",
+"skSoc": "capteur SoC",
+"skFallback": "capteur de repli",
+"skUnknown": "capteur inconnu",
+    "skNone": "aucun capteur",
+"wallRegion": "Réglage du mur",
+"wallTitle": "Mur de bridage",
+"wallSubInit": "Bridage linéaire au-dessus du seuil",
+"applyWall": "Appliquer le mur",
+"wallPending": "En attente : {v} °C",
+"maxNote": "Max 105 °C ; au-delà, le système prend le relais.",
+"wallPidPid": "PID réglable dans Options avancées.",
+"wallPidLegacy": "Ancien : PID désactivé.",
+"modeRegion": "Performance et algorithme",
+"modeTitle": "Performance et algorithme",
+"boostLabel": "Haute performance",
+"boostDesc": "Normal 90 % / haute 100 %",
+"boostDescMax": "Normal 90 % / haute 100 % (max {max})",
+"boostTitle": "Haute perf. : plafond 100 %",
+"boostWarn": "Plafond 90 % → 100 % ; mur et cooling système actifs.",
+"boostHintWallOff": "Mur désactivé : activez-le d’abord",
+"boostHintManual": "Indisponible en mode sécurité",
+"boostHintTest": "Test en cours ; modifiez après",
+"boostHintBackend": "Daemon ou capteur indisponible",
+"autoGovTitle": "Correction auto du governor powersave",
+"autoGovSub": "Restaure si powersave, jusqu’à 3 fois",
+"algoTitle": "Algorithme",
+"algoPid": "PID",
+"algoLegacy": "Linéaire ancien",
+"algoSub": "PID colle mieux au mur ; ancien pour comparer",
+"advanced": "Avancé",
+"advSub": "Cible / P / I / D / force / temps",
+"advTarget": "Cible PID",
+"advKp": "Gain P",
+"advKi": "Gain I",
+"advKd": "Gain D",
+"advStrength": "Force",
+"advTime": "Temps",
+"scaleBelow10": "Mur−10 °C",
+"scaleBelow1": "Mur−1 °C",
+"defVal": "Défaut {v}",
+"rangeLate": "0 plus tard/léger",
+"rangeEarly": "100 plus tôt/fort",
+"rangeNow": "0 immédiat",
+"rangeSmooth": "2000 lissé",
+"resetPid": "Réinitialiser PID",
+"pidNote": "Ne vaut que pour l’algorithme choisi ; pas le cooling système.",
+"modeNote": "Désactiver le mur quitte la haute perf. ; le cooling système reste.",
+"samplingRegion": "Échantillonnage",
+"samplingTitle": "Échantillonnage",
+"intervalTitle": "Fréquence de lecture",
+"intervalSub": "Intervalle (ms) ; plus petit = plus rapide",
+"intervalAriaMs": "Intervalle de lecture (ms)",
+"intervalAria": "Intervalle de lecture",
+"samplingNote": "Près du mur (8 °C) ~200 ms ; 50 ms consomme plus.",
+"perMs": "{v} ms/lecture",
+"perSec": "{v} s/lecture",
+"updateRegion": "Mise à jour du module",
+"updateTitle": "Mise à jour",
+"updateCheckSub": "Vérifier GitHub",
+"notChecked": "Non vérifié",
+"updateCheck": "Vérifier",
+"updateDownload": "Télécharger",
+"updateNote": "Réseau requis ; installez le paquet dans KernelSU/SukiSU et redémarrez.",
+"updateChecking": "Vérification…",
+"updateDownloading": "Téléchargement…",
+"downloaded": "Téléchargé : {p} ; installez-le et redémarrez",
+"downloadedToast": "Paquet téléchargé ; installez-le depuis le module",
+"updateAvailable": "v{latest} disponible (actuel v{cur})",
+"updateNoAsset": "v{latest} trouvé, sans paquet",
+"updateCurrent": "À jour (v{cur})",
+"updateNewer": "v{cur} est plus récent",
+"updateCheckFail": "Échec ; vérifiez le réseau",
+"updateCheckFailDetail": "Échec : {d}",
+"updateReadFail": "Échec lecture état",
+"updateReadFailDetail": "Lecture échouée : {d}",
+"updateParseFail": "Réponse illisible",
+"updateDownloadFail": "Échec ; vérifiez le réseau",
+"updateDownloadFailDetail": "Échec : {d}",
+"errNoUpdate": "Aucune mise à jour",
+"errVersionChanged": "Version modifiée ; revérifiez",
+"errNotCurrent": "Paquet en cache trop ancien ; revérifiez",
+"errDownloadFailed": "Échec ; vérifiez le réseau",
+"errChecksum": "Somme de contrôle échouée ; réessayez",
+"errInvalidZip": "Paquet invalide",
+"errSaveFailed": "Échec d’enregistrement",
+"currentVer": "Actuel v{v}",
+"testRegion": "Test de charge",
+"testTitle": "Test de charge",
+"testSub": "15 s pleine charge ; vérifie bridage et retour",
+"testStart": "Démarrer",
+"testRunningBtn": "Test…",
+"testPhaseStarting": "Préparation",
+"chartAria": "Graphique température et fréquence",
+"chartEmpty": "Courbe après un test",
+"testStop": "Arrêter",
+"copyReport": "Copier le rapport",
+"testNote": "15 s fixes, arrêt possible, réglages restaurés ; le mur de test peut tomber à 70 °C si le système bride.",
+"chartTemp": "Temp.",
+"chartFreq": "Fréq.",
+"chartWall": "Mur",
+"chartTestWall": "Mur test",
+"chartTrip": "Trip noyau",
+"chartPred": "Prévu",
+"chartLabelWall": "Mur {v} °C",
+"chartLabelTestWall": "Mur test {v} °C",
+"chartLabelTrip": "trip {v} °C",
+"phaseStarting": "Préparation",
+"phaseHeating": "Chauffage",
+"phaseHolding": "Au-dessus du mur",
+"phaseRecovering": "Retour",
+"phaseDone": "Fin",
+"verdictPass": "Réussi",
+"verdictWarn": "Attention",
+"verdictFail": "Échec",
+"verdictInconclusive": "Non concluant",
+"verdictError": "Erreur",
+"verdictCancelled": "Annulé",
+"verdictIncomplete": "Incomplet",
+"verdictNone": "Non testé",
+"metaPeak": "Pic {v} °C",
+"metaWall": "Mur {v} °C",
+"metaCrossed": "Dépassé",
+"metaControl": "Bridage {v} ms",
+"metaRecover": "Retour {v} ms",
+"metaWallReduced": "Mur test 70 °C",
+"metaBoost": "Boost actif",
+"mPeak": "Pic",
+"mWall": "Mur",
+"mOrigWall": "Ancien mur",
+"mCrossed": "Dépassé",
+"mYes": "Oui",
+"mNo": "Non",
+"mControl": "Contrôle",
+"mRecoverLoaded": "Retour en charge",
+"mFreqRelease": "Libération fréq.",
+"mRecoverAfterStop": "Retour à vide",
+"mControlMode": "Contrôleur",
+"mControlModeVal": "Mur test seul",
+"mBoost": "Boost",
+"mBoostOn": "Actif",
+"mBoostByTestWall": "Bridage mur test",
+"mBoostByGov": "Governor verrouillé",
+"mBoostBySystem": "Limite système",
+"mBoostOff": "Inactif",
+"mTestWall": "Mur test",
+"mTestWallVal": "70 °C temporaire",
+"mCores": "Cœurs chargés",
+"mSamples": "Échantillons",
+"mComplete": "Complet",
+"mIncomplete": "Non (interrompu)",
+"mElapsed": "Durée",
+"rrRepeat": "Réécritures système",
+"rrOriginal": "Mur d’origine ≤70 °C",
+"wallReducedVal": "70 °C temp. · {r}",
+"sumPass": "Bridé en {c} ms, retour en {r} ms",
+"sumPassLow": "Pic {p} °C, sous le mur",
+"sumWarnNoFreq": "Retour {r} ms, fréquence non libérée",
+"sumWarnHot": "Contrôle {c} ms, fin ≥ mur",
+"sumWarnSlow": "Contrôle {c} ms, retour {r} ms",
+"sumWarnNoRecover": "Contrôle {c} ms, pas de retour en 15 s",
+"sumWarnGeneric": "Réponse lente",
+"sumFail": "Réponse hors critère",
+"sumFailSlow": "Bridage après {c} ms",
+"sumInconclusiveGov": "Governor verrouillé en powersave",
+"sumInconclusiveLow": "Pic {p} °C, loin du mur {w} °C",
+"sumInconclusive": "Vérification impossible",
+"sumError": "Erreur du test",
+"sumCancelled": "Test annulé",
+"sumIncomplete": "Interrompu : {ms} ms / {n} éch.",
+"advPass": "Contrôle et retour OK",
+"advWarn": "Voir mesures ci-dessous",
+"advFail": "Vérifiez mur, droits, daemon",
+"advInconclusive": "Baissez le mur ou refroidissez",
+"advError": "Relancez avec les diagnostics",
+"advCancelled": "Vous pouvez relancer",
+"advIncomplete": "Attendez 15 s complètes",
+"testStatusFail": "Échec lecture état test",
+"noCopyRunning": "Copiez après la fin",
+"testCopied": "Rapport copié",
+"testCopyFail": "Échec ; utilisez Diagnostics",
+"noTestResult": "Aucun résultat",
+"confirmTest": "Pleine charge CPU ~15 s ; ça chauffe, arrêt possible. Continuer ?",
+"errDaemonDown": "Daemon arrêté ; test impossible",
+"errWallOffTest": "Activez d’abord le mur",
+"errAlreadyRunning": "Test déjà en cours",
+"errNoTestScript": "Script manquant ; réinstallez",
+"errStartFail": "Échec du démarrage : {d}",
+"stopFailed": "Échec de l’arrêt : {d}",
+"zonesTitle": "Zones CPU",
+"diagTitle": "Diagnostics",
+"diagPlaceholder": "Généré à l’ouverture…",
+"refreshDiag": "Actualiser",
+"copyBtn": "Copier",
+"footKernel": "Trip noyau en lecture seule ; seul scaling_max_freq est écrit.",
+"authors": "Auteurs : Deepseek V4.1Flash, humanquark",
+"diagGenerating": "Génération…",
+"diagFail": "Échec des diagnostics : {d}\nVérifiez le module et root.",
+"diagCopied": "Diagnostics copiés",
+"diagCopyFail": "Échec ; copiez manuellement",
+"stateThrottling": "Bridage",
+"stateModerate": "Régulation",
+"stateReleased": "Libéré",
+"stateOff": "Arrêté",
+"stateManual": "À activer",
+"stateUnknown": "Aucune donnée",
+"targetSub": "Cible PID {t} °C · mur {w} °C",
+"legacySub": "Libération {r} °C",
+"legacySub2": "Libération totale ≤{r} °C, limite à {w} °C",
+"pidParam": "Paramètre PID",
+"pidUpdated": "{name} mis à jour",
+"setFailed": "Échec",
+"setFailedDetail": "Échec : {d}",
+"pidResetDone": "PID réinitialisé",
+"restoreFailedDetail": "Échec de restauration : {d}",
+"wallSet": "Mur réglé à {v} °C",
+"wallUnchanged": "Mur inchangé",
+"intervalSet": "Intervalle réglé à {v}",
+"boostOnMsg": "Haute perf. activée (100 %)",
+"boostOffMsg": "Plafond normal restauré (90 %)",
+"boostNeedWall": "Activez d’abord le mur",
+"autogovOn": "Correction auto activée",
+"autogovOff": "Correction auto désactivée",
+"algoSwitched": "Algorithme : {a}",
+"switchFailed": "Échec du changement : {d}",
+"wallOffDone": "Mur désactivé",
+"wallOnDone": "Mur activé",
+"testRunningWall": "Test en cours ; plus tard",
+"clusterLabel": "Cluster CPU",
+"noCluster": "Aucune politique cpufreq",
+"clusterUpper": "Plafond {v}",
+"clusterReq": "Demande {v}",
+"renderError": "Erreur d’affichage : {d}",
+"refreshFail": "Échec lecture état : vérifiez module et root ; voir Diagnostics.",
+"govRestored": "{n} clusters restaurés ({g})",
+"govRepairFailed": "Échec ; vérifiez uperf/Scene ou éco",
+"confirmManualOn": "Diagnostics vus ; activer le mur manuellement ?",
+"confirmWallOff": "Désactiver le mur ? 105 °C système reste ; haute perf quitte.",
+"confirmManualEnable": "Diagnostics confirmés et envoyés ? Le mur sera activé.",
+"busyWait": "En cours, patientez",
+"pidUnavailable": "PID indisponible en ancien",
+"offUser": "Arrêt manuel",
+"offSafety": "Arrêt sécurité",
+"badgeTitleManual": "Voir diagnostics puis activer",
+"badgeTitleReopen": "Touchez pour réactiver le mur",
+"badgeTitleClose": "Touchez pour désactiver le mur",
+"testHintManual": "Confirmez et activez le mur",
+"warnManual": "Logique inconnue ; mur inactif. Copiez les diagnostics et activez.",
+"warnWallOff": "Mur désactivé ; 105 °C système actif. Touchez le badge pour réactiver.",
+"warnNoSensor": "Pas de température CPU ; aucun bridage sans données.",
+"warnDaemon": "Daemon arrêté ; seul le système agit.",
+"warnWatchdog": "Watchdog arrêté ; redémarrez.",
+"govWarn": "Governor {g}, CPU bridé au minimum ; souvent un module perf ou éco.",
+"govUperf": "uperf détecté ; vérifiez son mode ou désactivez-le.",
+"govOther": "Vérifiez les autres modules perf ou l’éco.",
+"govAuto": "Correction auto activée, 3 essais max.",
+"sysManual": "Mode sécurité : fréquences intactes ; copiez les diagnostics.",
+"sysWallOffUser": "Contrôle arrêté ; cooling système actif.",
+"sysWallOffSafety": "Arrêt sécurité ; cooling système actif.",
+"sysTestBoost": "Boost de test actif ; restauré après.",
+"sysBoost": "Haute perf 100 % ; mur et cooling actifs.",
+"sysCool": "Cooling système actif ; plafond plus bas respecté.",
+"sysClipped": "Plafond système sous la demande ; non écrasé.",
+"sysGovPrefix": "Governor bloqué à {g} ; ",
+"sysFallback": "Repli minimal du précontrôle (voir diagnostics) ; ",
+"footUpdated": "Maj {t} · daemon {d} · watchdog {w}",
+"running": "actif",
+"notRunning": "arrêté",
+"ec_already_running": "Déjà en cours",
+"ec_bad_algo": "Algorithme invalide",
+"ec_bad_autogov_switch": "Commande auto-fix invalide",
+"ec_bad_boost": "Commande boost invalide",
+"ec_bad_interval": "Intervalle invalide",
+"ec_bad_pid_key": "Clé PID invalide",
+"ec_bad_pid_value": "Valeur PID invalide",
+"ec_bad_strength": "Force invalide",
+"ec_bad_wall": "Valeur de mur invalide",
+"ec_bad_wall_switch": "Commande mur invalide",
+"ec_daemon_down": "Daemon arrêté",
+"ec_governor_repair_failed": "Réparation governor échouée",
+"ec_no_test_script": "Script de test manquant",
+"ec_out_of_range": "Hors limites",
+"ec_remove_failed": "Échec suppression",
+"ec_retired_param": "Paramètre retiré",
+"ec_test_running": "Test en cours",
+"ec_wall_off": "Mur désactivé",
+"ec_write_failed": "Échec d’écriture",
+"scaleTarget": "Cible {v} °C",
+"manualDetailsWarnings": "Avertissements du précontrôle : {v}",
+"manualDetailsDetail": "Détail : {v}",
+"errNoKsuExec": "Pas de canal de commande",
+"pf_ok_fallback": "Repli précontrôle",
+"dl_no_update": "Aucune mise à jour",
+"dl_version_changed": "Version modifiée ; revérifiez",
+"dl_not_checked": "Pas encore vérifié",
+"dl_not_current": "Paquet en cache trop ancien",
+"dl_download_failed": "Échec ; vérifiez le réseau",
+"dl_checksum_failed": "Somme de contrôle échouée ; réessayez",
+"dl_invalid_zip": "Paquet invalide",
+"dl_save_failed": "Échec d’enregistrement",
+"dl_check_failed": "Échec ; vérifiez le réseau"
+},
+"ru": {
+"appTitle": "Термостена",
+"heading": "Термостена Android",
+"docTitle": "Термостена · Пользовательский контроль Android",
+"cmdExit": "код {code}",
+"subtitleDefault": "Пользовательский термоконтроль",
+"themeToDark": "Тёмная тема",
+"themeToLight": "Светлая тема",
+"loading": "Загрузка",
+"badgeToggleOff": "Выключить термостену",
+"errNoKsu": "Откройте страницу через WebUI менеджера KernelSU/SukiSU.",
+"notConnected": "Нет связи",
+"errCmd": "Ошибка команды",
+"errTimeout": "Тайм-аут команды",
+"manualRegion": "Уведомление безопасного режима",
+"manualDetailsSummary": "Подробности",
+"manualEnable": "Включить стену всё равно",
+"manualText": "Найдена неизвестная логика; стена не включена. Скопируйте диагностику и включите вручную.",
+"manualDetailsProfile": "Устройство: {p}",
+"manualDetailsZones": "Неожиданные зоны: {v}",
+"manualDetailsCooling": "Неожиданный cooling: {v}",
+"manualDetailsLimiters": "Неожиданные лимитеры: {v}",
+"manualNoDetails": "Деталей не записано",
+"manualReason": "Причина: {r}",
+"flagLoop": "Защита от цикла загрузки",
+"flagExternal": "Внешний термопроцесс",
+"flagCpuLimit": "Есть системный лимит",
+"pf_ok": "Предпроверка OK",
+"pf_missing": "Предпроверка отсутствует",
+"pf_none": "Нет результата предпроверки",
+"pf_unknown": "Неизвестная причина",
+"pf_no_cluster": "Нет кластеров CPU",
+"pf_too_many_clusters": "Слишком много кластеров CPU",
+"pf_invalid_cluster_max": "Неверная макс. частота кластера",
+"pf_invalid_cluster_min": "Неверная мин. частота кластера",
+"pf_no_cpu_zone": "Нет зоны CPU",
+"pf_fallback_zone": "Резервная зона",
+"pf_unknown_zone_kind": "Неизвестный тип зоны",
+"pf_unexpected_zone_naming": "Необычные имена зон",
+"pf_active_unknown_thermal_limiter": "Неизвестный термолимитер активен",
+"pf_existing_thermal_or_frequency_limit": "Есть термо/частотный лимит",
+"pf_third_party_thermal_module": "Сторонний термомодуль",
+"pf_legacy_kernel_module": "Старый модуль ядра",
+"pf_unsupported_xring": "XRing не поддерживается",
+    "pf_preflight_failed": "Сбой предпроверки",
+"summaryRegion": "Температура и частота",
+"cpuLabel": "Температура CPU",
+"cpuLabelSensor": "{label} · {kind}",
+"repairGov": "Восстановить governor",
+"skPhysical": "физический",
+"skVendor": "зона вендора",
+"skSoc": "датчик SoC",
+"skFallback": "резервный датчик",
+"skUnknown": "неизвестный датчик",
+    "skNone": "нет датчика",
+"wallRegion": "Настройка стены",
+"wallTitle": "Стена троттлинга",
+"wallSubInit": "Линейное снижение выше порога",
+"applyWall": "Применить стену",
+"wallPending": "Ожидает: {v}°C",
+"maxNote": "Макс. 105°C; выше — системный контроль.",
+"wallPidPid": "PID — в «Дополнительно».",
+"wallPidLegacy": "Старый режим: PID отключён.",
+"modeRegion": "Производительность и алгоритм",
+"modeTitle": "Производительность и алгоритм",
+"boostLabel": "Высокая производительность",
+"boostDesc": "Обычный 90% / высокий 100%",
+"boostDescMax": "Обычный 90% / высокий 100% (макс. {max})",
+"boostTitle": "Высокая производительность: предел 100%",
+"boostWarn": "Предел 90% → 100%; стена и системный cooling действуют.",
+"boostHintWallOff": "Стена выключена: сначала включите",
+"boostHintManual": "Недоступно в безопасном режиме",
+"boostHintTest": "Идёт тест; измените позже",
+"boostHintBackend": "Демон или датчик недоступны",
+"autoGovTitle": "Автоисправление powersave governor",
+"autoGovSub": "Восстановление при powersave, до 3 раз",
+"algoTitle": "Алгоритм управления",
+"algoPid": "PID",
+"algoLegacy": "Старый линейный",
+"algoSub": "PID точнее у стены; старый — для сравнения",
+"advanced": "Дополнительно",
+"advSub": "Цель / P / I / D / сила / время",
+"advTarget": "Цель PID",
+"advKp": "Коэф. P",
+"advKi": "Коэф. I",
+"advKd": "Коэф. D",
+"advStrength": "Сила снижения",
+"advTime": "Время",
+"scaleBelow10": "Стена−10°C",
+"scaleBelow1": "Стена−1°C",
+"defVal": "По умолч. {v}",
+"rangeLate": "0 позже/мягче",
+"rangeEarly": "100 раньше/сильнее",
+"rangeNow": "0 сразу",
+"rangeSmooth": "2000 плавно",
+"resetPid": "Сбросить PID",
+"pidNote": "Только для выбранного алгоритма; не для системного cooling.",
+"modeNote": "Выключение стены отключает высокую производительность; системный cooling остаётся.",
+"samplingRegion": "Опрос",
+"samplingTitle": "Опрос",
+"intervalTitle": "Частота опроса",
+"intervalSub": "Интервал (мс); меньше — быстрее",
+"intervalAriaMs": "Интервал опроса (мс)",
+"intervalAria": "Интервал опроса",
+"samplingNote": "У стены (8°C) ~200 мс; 50 мс расходует больше.",
+"perMs": "{v} мс/опрос",
+"perSec": "{v} с/опрос",
+"updateRegion": "Обновление модуля",
+"updateTitle": "Обновление",
+"updateCheckSub": "Проверить GitHub",
+"notChecked": "Не проверялось",
+"updateCheck": "Проверить",
+"updateDownload": "Скачать",
+"updateNote": "Нужна сеть; установите пакет в KernelSU/SukiSU и перезагрузитесь.",
+"updateChecking": "Проверка…",
+"updateDownloading": "Загрузка…",
+"downloaded": "Скачано: {p}; установите и перезагрузитесь",
+"downloadedToast": "Пакет скачан; установите со страницы модуля",
+"updateAvailable": "Доступно v{latest} (текущая v{cur})",
+"updateNoAsset": "Найден v{latest}, пакета нет",
+"updateCurrent": "Актуально (v{cur})",
+"updateNewer": "Текущая v{cur} новее",
+"updateCheckFail": "Ошибка; проверьте сеть",
+"updateCheckFailDetail": "Ошибка: {d}",
+"updateReadFail": "Не удалось прочитать статус",
+"updateReadFailDetail": "Ошибка чтения: {d}",
+"updateParseFail": "Нечитаемый ответ",
+"updateDownloadFail": "Ошибка; проверьте сеть",
+"updateDownloadFailDetail": "Ошибка: {d}",
+"errNoUpdate": "Нет обновления",
+"errVersionChanged": "Версия изменилась; проверьте снова",
+"errNotCurrent": "Кэш не новее; проверьте снова",
+"errDownloadFailed": "Ошибка; проверьте сеть",
+"errChecksum": "Ошибка контрольной суммы; повторите",
+"errInvalidZip": "Неверный пакет",
+"errSaveFailed": "Ошибка сохранения",
+"currentVer": "Текущая v{v}",
+"testRegion": "Стресс-тест",
+"testTitle": "Стресс-тест",
+"testSub": "15 с полной нагрузки; проверка троттлинга и возврата",
+"testStart": "Старт",
+"testRunningBtn": "Тест…",
+"testPhaseStarting": "Подготовка",
+"chartAria": "График температуры и частоты",
+"chartEmpty": "График после теста",
+"testStop": "Остановить",
+"copyReport": "Копировать отчёт",
+"testNote": "15 с, можно остановить, настройки восстанавливаются; тестовая стена может стать 70°C при системном ограничении.",
+"chartTemp": "Темп.",
+"chartFreq": "Частота",
+"chartWall": "Стена",
+"chartTestWall": "Тест-стена",
+"chartTrip": "Trip ядра",
+"chartPred": "Прогноз",
+"chartLabelWall": "Стена {v}°C",
+"chartLabelTestWall": "Тест-стена {v}°C",
+"chartLabelTrip": "trip {v}°C",
+"phaseStarting": "Подготовка",
+"phaseHeating": "Нагрев",
+"phaseHolding": "Выше стены",
+"phaseRecovering": "Возврат",
+"phaseDone": "Завершение",
+"verdictPass": "Успех",
+"verdictWarn": "Внимание",
+"verdictFail": "Провал",
+"verdictInconclusive": "Неопределённо",
+"verdictError": "Ошибка",
+"verdictCancelled": "Отменён",
+"verdictIncomplete": "Не завершён",
+"verdictNone": "Не тестировалось",
+"metaPeak": "Пик {v}°C",
+"metaWall": "Стена {v}°C",
+"metaCrossed": "Превышена",
+"metaControl": "Троттлинг {v} мс",
+"metaRecover": "Возврат {v} мс",
+"metaWallReduced": "Тест-стена 70°C",
+"metaBoost": "Разгон вкл.",
+"mPeak": "Пик",
+"mWall": "Стена",
+"mOrigWall": "Прошлая стена",
+"mCrossed": "Превышение",
+"mYes": "Да",
+"mNo": "Нет",
+"mControl": "Реакция",
+"mRecoverLoaded": "Возврат под нагрузкой",
+"mFreqRelease": "Сброс частоты",
+"mRecoverAfterStop": "Возврат без нагрузки",
+"mControlMode": "Контроллер",
+"mControlModeVal": "Только тест-стена",
+"mBoost": "Разгон",
+"mBoostOn": "Активен",
+"mBoostByTestWall": "Троттлинг тест-стены",
+"mBoostByGov": "Governor заблокирован",
+"mBoostBySystem": "Системный предел",
+"mBoostOff": "Не активен",
+"mTestWall": "Тест-стена",
+"mTestWallVal": "Врем. 70°C",
+"mCores": "Ядра под нагрузкой",
+"mSamples": "Отсчёты",
+"mComplete": "Завершён",
+"mIncomplete": "Нет (прервано)",
+"mElapsed": "Длительность",
+"rrRepeat": "Система перезаписывает",
+"rrOriginal": "Исходная стена ≤70°C",
+"wallReducedVal": "Врем. 70°C · {r}",
+"sumPass": "Троттлинг {c} мс, возврат {r} мс",
+"sumPassLow": "Пик {p}°C, ниже стены",
+"sumWarnNoFreq": "Возврат {r} мс, частота не сброшена",
+"sumWarnHot": "Контроль {c} мс, в конце ≥ стены",
+"sumWarnSlow": "Контроль {c} мс, возврат {r} мс",
+"sumWarnNoRecover": "Контроль {c} мс, возврата нет за 15 с",
+"sumWarnGeneric": "Медленный отклик",
+"sumFail": "Отклик вне нормы",
+"sumFailSlow": "Троттлинг спустя {c} мс",
+"sumInconclusiveGov": "Governor заблокирован (powersave)",
+"sumInconclusiveLow": "Пик {p}°C, далеко от стены {w}°C",
+"sumInconclusive": "Не удалось проверить",
+"sumError": "Ошибка теста",
+"sumCancelled": "Тест отменён",
+"sumIncomplete": "Прервано: {ms} мс / {n} отсч.",
+"advPass": "Контроль и возврат в норме",
+"advWarn": "См. метрики ниже",
+"advFail": "Проверьте стену, права, демон",
+"advInconclusive": "Снизьте стену или охладите",
+"advError": "Повторите тест с диагностикой",
+"advCancelled": "Можно запустить снова",
+"advIncomplete": "Дождитесь полных 15 с",
+"testStatusFail": "Не удалось прочитать статус теста",
+"noCopyRunning": "Копируйте после окончания",
+"testCopied": "Отчёт скопирован",
+"testCopyFail": "Ошибка; используйте диагностику",
+"noTestResult": "Нет результата",
+"confirmTest": "Полная нагрузка CPU ~15 с, нагрев; можно остановить. Продолжить?",
+"errDaemonDown": "Демон не работает; тест невозможен",
+"errWallOffTest": "Сначала включите стену",
+"errAlreadyRunning": "Тест уже идёт",
+"errNoTestScript": "Нет тест-скрипта; переустановите",
+"errStartFail": "Ошибка запуска: {d}",
+"stopFailed": "Ошибка остановки: {d}",
+"zonesTitle": "Зоны CPU",
+"diagTitle": "Диагностика",
+"diagPlaceholder": "Создаётся при открытии…",
+"refreshDiag": "Обновить",
+"copyBtn": "Копировать",
+"footKernel": "Trip ядра только для чтения; запись только scaling_max_freq.",
+"authors": "Авторы: Deepseek V4.1Flash, humanquark",
+"diagGenerating": "Создание…",
+"diagFail": "Ошибка диагностики: {d}\nПроверьте модуль и root.",
+"diagCopied": "Диагностика скопирована",
+"diagCopyFail": "Ошибка; скопируйте вручную",
+"stateThrottling": "Троттлинг",
+"stateModerate": "Регулировка",
+"stateReleased": "Полная частота",
+"stateOff": "Выключено",
+"stateManual": "Нужно включить вручную",
+"stateUnknown": "Нет данных",
+"targetSub": "Цель PID {t}°C · стена {w}°C",
+"legacySub": "Сброс {r}°C",
+"legacySub2": "Полный сброс ≤{r}°C, предел {w}°C",
+"pidParam": "Параметр PID",
+"pidUpdated": "{name} обновлено",
+"setFailed": "Ошибка",
+"setFailedDetail": "Ошибка: {d}",
+"pidResetDone": "PID сброшен",
+"restoreFailedDetail": "Ошибка сброса: {d}",
+"wallSet": "Стена: {v}°C",
+"wallUnchanged": "Стена не изменилась",
+"intervalSet": "Интервал опроса: {v}",
+"boostOnMsg": "Высокая производительность вкл. (100%)",
+"boostOffMsg": "Обычный предел восстановлен (90%)",
+"boostNeedWall": "Сначала включите стену",
+"autogovOn": "Автоисправление вкл.",
+"autogovOff": "Автоисправление выкл.",
+"algoSwitched": "Алгоритм: {a}",
+"switchFailed": "Ошибка смены: {d}",
+"wallOffDone": "Стена выключена",
+"wallOnDone": "Стена включена",
+"testRunningWall": "Идёт тест; позже",
+"clusterLabel": "Кластер CPU",
+"noCluster": "Нет cpufreq policy",
+"clusterUpper": "Предел {v}",
+"clusterReq": "Запрос {v}",
+"renderError": "Ошибка отрисовки: {d}",
+"refreshFail": "Ошибка статуса: проверьте модуль и root; см. диагностику.",
+"govRestored": "Восстановлено кластеров: {n} ({g})",
+"govRepairFailed": "Ошибка; проверьте uperf/Scene или экономию",
+"confirmManualOn": "Диагностика просмотрена; включить стену вручную?",
+"confirmWallOff": "Выключить стену? Системные 105°C остаются, высокая производительность выходит.",
+"confirmManualEnable": "Диагностика подтверждена и отправлена? Стена включится вручную.",
+"busyWait": "Занято, подождите",
+"pidUnavailable": "PID недоступен в legacy",
+"offUser": "Выключено вручную",
+"offSafety": "Выключено (безопасность)",
+"badgeTitleManual": "Просмотрите диагностику и включите",
+"badgeTitleReopen": "Нажмите, чтобы включить стену",
+"badgeTitleClose": "Нажмите, чтобы выключить стену",
+"testHintManual": "Подтвердите диагностику и включите стену",
+"warnManual": "Неизвестная логика; стена не включена. Скопируйте диагностику и включите.",
+"warnWallOff": "Стена выключена; системные 105°C действуют. Нажмите значок для включения.",
+"warnNoSensor": "Нет температуры CPU; без данных не снижаем.",
+"warnDaemon": "Демон не работает; только система.",
+"warnWatchdog": "Watchdog не работает; перезагрузите.",
+"govWarn": "Governor {g}, CPU на минимуме; обычно другой модуль или экономия.",
+"govUperf": "Найден uperf; проверьте режим или отключите.",
+"govOther": "Проверьте другие модули или экономию.",
+"govAuto": "Автоисправление вкл., до 3 попыток.",
+"sysManual": "Безопасный режим: частоты не тронуты; скопируйте диагностику.",
+"sysWallOffUser": "Управление остановлено; системный cooling действует.",
+"sysWallOffSafety": "Выключено в целях безопасности; системный cooling действует.",
+"sysTestBoost": "Тестовый разгон; восстановится после.",
+"sysBoost": "Высокая производительность 100%; стена и cooling действуют.",
+"sysCool": "Системный cooling снижает; соблюдаем меньший предел.",
+"sysClipped": "Системный предел ниже запроса; не перезаписываем.",
+"sysGovPrefix": "Governor заблокирован ({g}); ",
+"sysFallback": "Использован минимальный fallback (см. диагностику); ",
+"footUpdated": "Обновлено {t} · демон {d} · watchdog {w}",
+"running": "работает",
+"notRunning": "не работает",
+"ec_already_running": "Уже выполняется",
+"ec_bad_algo": "Неверный алгоритм",
+"ec_bad_autogov_switch": "Неверный параметр автоисправления",
+"ec_bad_boost": "Неверный параметр разгона",
+"ec_bad_interval": "Неверный интервал",
+"ec_bad_pid_key": "Неверный ключ PID",
+"ec_bad_pid_value": "Неверное значение PID",
+"ec_bad_strength": "Неверная сила",
+"ec_bad_wall": "Неверное значение стены",
+"ec_bad_wall_switch": "Неверный параметр стены",
+"ec_daemon_down": "Демон не работает",
+"ec_governor_repair_failed": "Не удалось исправить governor",
+"ec_no_test_script": "Нет тест-скрипта",
+"ec_out_of_range": "Вне диапазона",
+"ec_remove_failed": "Ошибка удаления",
+"ec_retired_param": "Параметр удалён",
+"ec_test_running": "Идёт тест",
+"ec_wall_off": "Стена выключена",
+"ec_write_failed": "Ошибка записи",
+"scaleTarget": "Цель {v}°C",
+"manualDetailsWarnings": "Предупреждения предпроверки: {v}",
+"manualDetailsDetail": "Детали: {v}",
+"errNoKsuExec": "Нет канала команд",
+"pf_ok_fallback": "Резервная предпроверка",
+"dl_no_update": "Нет обновления",
+"dl_version_changed": "Версия изменилась; проверьте снова",
+"dl_not_checked": "Ещё не проверялось",
+"dl_not_current": "Кэш не новее",
+"dl_download_failed": "Ошибка; проверьте сеть",
+"dl_checksum_failed": "Ошибка контрольной суммы; повторите",
+"dl_invalid_zip": "Неверный пакет",
+"dl_save_failed": "Ошибка сохранения",
+"dl_check_failed": "Ошибка; проверьте сеть"
+},
+"es": {
+"appTitle": "Muro térmico",
+"heading": "Muro térmico Android",
+"docTitle": "Muro térmico · Control térmico Android",
+"cmdExit": "código {code}",
+"subtitleDefault": "Control térmico en espacio de usuario",
+"themeToDark": "Cambiar a tema oscuro",
+"themeToLight": "Cambiar a tema claro",
+"loading": "Cargando",
+"badgeToggleOff": "Desactivar el muro",
+"errNoKsu": "Abra esta página desde el WebUI del gestor KernelSU/SukiSU.",
+"notConnected": "Sin conexión",
+"errCmd": "Error de comando",
+"errTimeout": "Tiempo agotado",
+"manualRegion": "Aviso de modo seguro",
+"manualDetailsSummary": "Detalles",
+"manualEnable": "Activar muro igualmente",
+"manualText": "Lógica térmica desconocida; muro inactivo. Copie el diagnóstico y active manualmente.",
+"manualDetailsProfile": "Dispositivo: {p}",
+"manualDetailsZones": "Zonas inesperadas: {v}",
+"manualDetailsCooling": "Enfriamiento inesperado: {v}",
+"manualDetailsLimiters": "Limitadores inesperados: {v}",
+"manualNoDetails": "Sin detalles registrados",
+"manualReason": "Motivo: {r}",
+"flagLoop": "Protección de bucle",
+"flagExternal": "Proceso térmico externo",
+"flagCpuLimit": "Límite del sistema presente",
+"pf_ok": "Comprobación previa OK",
+"pf_missing": "Falta comprobación previa",
+"pf_none": "Sin resultado de comprobación",
+"pf_unknown": "Motivo desconocido",
+"pf_no_cluster": "Sin clústeres CPU",
+"pf_too_many_clusters": "Demasiados clústeres CPU",
+"pf_invalid_cluster_max": "Frec. máxima de clúster inválida",
+"pf_invalid_cluster_min": "Frec. mínima de clúster inválida",
+"pf_no_cpu_zone": "Sin zona térmica CPU",
+"pf_fallback_zone": "Zona de reserva",
+"pf_unknown_zone_kind": "Tipo de zona desconocido",
+"pf_unexpected_zone_naming": "Nombres de zona inesperados",
+"pf_active_unknown_thermal_limiter": "Limitador térmico desconocido activo",
+"pf_existing_thermal_or_frequency_limit": "Límite térmico/de frecuencia existente",
+"pf_third_party_thermal_module": "Módulo térmico de terceros",
+"pf_legacy_kernel_module": "Módulo del núcleo antiguo",
+"pf_unsupported_xring": "XRing no compatible",
+    "pf_preflight_failed": "Error de comprobación previa",
+"summaryRegion": "Temperatura y frecuencia",
+"cpuLabel": "Unión CPU",
+"cpuLabelSensor": "{label} · {kind}",
+"repairGov": "Restaurar governor",
+"skPhysical": "físico",
+"skVendor": "zona del fabricante",
+"skSoc": "sensor SoC",
+"skFallback": "sensor de reserva",
+"skUnknown": "sensor desconocido",
+    "skNone": "sin sensor",
+"wallRegion": "Ajustes del muro",
+"wallTitle": "Muro de limitación",
+"wallSubInit": "Limitación lineal sobre el umbral",
+"applyWall": "Aplicar muro",
+"wallPending": "Pendiente: {v} °C",
+"maxNote": "Máx. 105 °C; por encima, el sistema.",
+"wallPidPid": "PID en Ajustes avanzados.",
+"wallPidLegacy": "Antiguo: PID desactivado.",
+"modeRegion": "Rendimiento y algoritmo",
+"modeTitle": "Rendimiento y algoritmo",
+"boostLabel": "Alto rendimiento",
+"boostDesc": "Normal 90 % / alto 100 %",
+"boostDescMax": "Normal 90 % / alto 100 % (máx. {max})",
+"boostTitle": "Alto rendimiento: tope 100 %",
+"boostWarn": "Límite 90 % → 100 %; muro y cooling del sistema siguen activos.",
+"boostHintWallOff": "Muro desactivado: actívelo primero",
+"boostHintManual": "No disponible en modo seguro",
+"boostHintTest": "Prueba en curso; cambie después",
+"boostHintBackend": "Daemon o sensor no disponibles",
+"autoGovTitle": "Auto-corregir governor powersave",
+"autoGovSub": "Restaura si powersave, hasta 3 veces",
+"algoTitle": "Algoritmo",
+"algoPid": "PID",
+"algoLegacy": "Lineal antiguo",
+"algoSub": "PID se acerca más al muro; antiguo para comparar",
+"advanced": "Avanzado",
+"advSub": "Objetivo / P / I / D / fuerza / tiempo",
+"advTarget": "Objetivo PID",
+"advKp": "Ganancia P",
+"advKi": "Ganancia I",
+"advKd": "Ganancia D",
+"advStrength": "Fuerza",
+"advTime": "Tiempo",
+"scaleBelow10": "Muro−10 °C",
+"scaleBelow1": "Muro−1 °C",
+"defVal": "Por defecto {v}",
+"rangeLate": "0 más tarde/suave",
+"rangeEarly": "100 antes/más fuerte",
+"rangeNow": "0 inmediato",
+"rangeSmooth": "2000 suave",
+"resetPid": "Restablecer PID",
+"pidNote": "Solo afecta al algoritmo elegido; no al cooling del sistema.",
+"modeNote": "Apagar el muro sale de alto rendimiento; el cooling del sistema sigue.",
+"samplingRegion": "Muestreo",
+"samplingTitle": "Muestreo",
+"intervalTitle": "Frecuencia de lectura",
+"intervalSub": "Intervalo (ms); menor = más rápido",
+"intervalAriaMs": "Intervalo de lectura (ms)",
+"intervalAria": "Intervalo de lectura",
+"samplingNote": "Cerca del muro (8 °C) ~200 ms; 50 ms gasta más.",
+"perMs": "{v} ms/consulta",
+"perSec": "{v} s/consulta",
+"updateRegion": "Actualización del módulo",
+"updateTitle": "Actualización",
+"updateCheckSub": "Comprobar GitHub",
+"notChecked": "Sin comprobar",
+"updateCheck": "Comprobar",
+"updateDownload": "Descargar",
+"updateNote": "Requiere red; instale el paquete en KernelSU/SukiSU y reinicie.",
+"updateChecking": "Comprobando…",
+"updateDownloading": "Descargando…",
+"downloaded": "Descargado: {p}; instale desde el gestor y reinicie",
+"downloadedToast": "Paquete descargado; instálelo desde el módulo",
+"updateAvailable": "v{latest} disponible (actual v{cur})",
+"updateNoAsset": "v{latest} hallado, sin paquete",
+"updateCurrent": "Al día (v{cur})",
+"updateNewer": "v{cur} es más reciente",
+"updateCheckFail": "Falló; revise la red",
+"updateCheckFailDetail": "Falló: {d}",
+"updateReadFail": "No se pudo leer el estado",
+"updateReadFailDetail": "Lectura fallida: {d}",
+"updateParseFail": "Respuesta ilegible",
+"updateDownloadFail": "Falló; revise la red",
+"updateDownloadFailDetail": "Falló: {d}",
+"errNoUpdate": "Sin actualización",
+"errVersionChanged": "Versión cambiada; recompuebe",
+"errNotCurrent": "Paquete en caché no es nuevo; recompuebe",
+"errDownloadFailed": "Falló; revise la red",
+"errChecksum": "Suma de verificación falló; reintente",
+"errInvalidZip": "Paquete no válido",
+"errSaveFailed": "Error al guardar",
+"currentVer": "Actual v{v}",
+"testRegion": "Prueba de carga",
+"testTitle": "Prueba de carga",
+"testSub": "15 s a plena carga; comprueba limitación y retorno",
+"testStart": "Iniciar",
+"testRunningBtn": "Probando…",
+"testPhaseStarting": "Preparando",
+"chartAria": "Gráfica de temperatura y frecuencia",
+"chartEmpty": "Gráfica tras la prueba",
+"testStop": "Detener",
+"copyReport": "Copiar informe",
+"testNote": "15 s fijos, se puede detener, ajustes restaurados; el muro de prueba puede bajar a 70 °C si el sistema limita.",
+"chartTemp": "Temp.",
+"chartFreq": "Frec.",
+"chartWall": "Muro",
+"chartTestWall": "Muro prueba",
+"chartTrip": "Trip núcleo",
+"chartPred": "Predicción",
+"chartLabelWall": "Muro {v} °C",
+"chartLabelTestWall": "Muro prueba {v} °C",
+"chartLabelTrip": "trip {v} °C",
+"phaseStarting": "Preparando",
+"phaseHeating": "Calentando",
+"phaseHolding": "Sobre el muro",
+"phaseRecovering": "Retorno",
+"phaseDone": "Finalizando",
+"verdictPass": "Aprobado",
+"verdictWarn": "Atención",
+"verdictFail": "Fallo",
+"verdictInconclusive": "No concluyente",
+"verdictError": "Error",
+"verdictCancelled": "Cancelado",
+"verdictIncomplete": "Incompleto",
+"verdictNone": "Sin probar",
+"metaPeak": "Pico {v} °C",
+"metaWall": "Muro {v} °C",
+"metaCrossed": "Superado",
+"metaControl": "Limitación {v} ms",
+"metaRecover": "Retorno {v} ms",
+"metaWallReduced": "Muro prueba 70 °C",
+"metaBoost": "Aumento activo",
+"mPeak": "Pico",
+"mWall": "Muro",
+"mOrigWall": "Muro previo",
+"mCrossed": "Superado",
+"mYes": "Sí",
+"mNo": "No",
+"mControl": "Respuesta",
+"mRecoverLoaded": "Retorno con carga",
+"mFreqRelease": "Liberación de freq.",
+"mRecoverAfterStop": "Retorno en reposo",
+"mControlMode": "Control",
+"mControlModeVal": "Solo muro de prueba",
+"mBoost": "Aumento",
+"mBoostOn": "Activo",
+"mBoostByTestWall": "Limitación muro prueba",
+"mBoostByGov": "Governor bloqueado",
+"mBoostBySystem": "Límite del sistema",
+"mBoostOff": "Inactivo",
+"mTestWall": "Muro prueba",
+"mTestWallVal": "70 °C temporal",
+"mCores": "Núcleos cargados",
+"mSamples": "Muestras",
+"mComplete": "Completo",
+"mIncomplete": "No (interrumpido)",
+"mElapsed": "Duración",
+"rrRepeat": "El sistema reescribe",
+"rrOriginal": "Muro original ≤70 °C",
+"wallReducedVal": "70 °C temp. · {r}",
+"sumPass": "Limitó en {c} ms, retornó en {r} ms",
+"sumPassLow": "Pico {p} °C, bajo el muro",
+"sumWarnNoFreq": "Retorno {r} ms, frecuencia sin liberar",
+"sumWarnHot": "Control {c} ms, fin ≥ muro",
+"sumWarnSlow": "Control {c} ms, retorno {r} ms",
+"sumWarnNoRecover": "Control {c} ms, sin retorno en 15 s",
+"sumWarnGeneric": "Respuesta lenta",
+"sumFail": "Respuesta fuera de norma",
+"sumFailSlow": "Limitó tras {c} ms",
+"sumInconclusiveGov": "Governor bloqueado en powersave",
+"sumInconclusiveLow": "Pico {p} °C, lejos del muro {w} °C",
+"sumInconclusive": "No se pudo verificar",
+"sumError": "Error de prueba",
+"sumCancelled": "Prueba cancelada",
+"sumIncomplete": "Interrumpido: {ms} ms / {n} muestras",
+"advPass": "Control y retorno correctos",
+"advWarn": "Ver métricas abajo",
+"advFail": "Revise muro, permisos y daemon",
+"advInconclusive": "Baje el muro o mejore la refrigeración",
+"advError": "Repita con diagnóstico",
+"advCancelled": "Puede reiniciar",
+"advIncomplete": "Espere los 15 s completos",
+"testStatusFail": "No se pudo leer el estado",
+"noCopyRunning": "Copie al terminar",
+"testCopied": "Informe copiado",
+"testCopyFail": "Falló; use Diagnóstico",
+"noTestResult": "Sin resultado",
+"confirmTest": "Carga plena CPU ~15 s; calienta, se puede detener. ¿Continuar?",
+"errDaemonDown": "Daemon caído; no se puede probar",
+"errWallOffTest": "Active primero el muro",
+"errAlreadyRunning": "Prueba ya en curso",
+"errNoTestScript": "Falta script; reinstale",
+"errStartFail": "Error al iniciar: {d}",
+"stopFailed": "Error al detener: {d}",
+"zonesTitle": "Zonas CPU",
+"diagTitle": "Diagnóstico",
+"diagPlaceholder": "Se genera al abrir…",
+"refreshDiag": "Actualizar",
+"copyBtn": "Copiar",
+"footKernel": "Trip del núcleo solo lectura; solo se escribe scaling_max_freq.",
+"authors": "Autores: Deepseek V4.1Flash, humanquark",
+"diagGenerating": "Generando…",
+"diagFail": "Diagnóstico falló: {d}\nRevise módulo y root.",
+"diagCopied": "Diagnóstico copiado",
+"diagCopyFail": "Falló; copie manualmente",
+"stateThrottling": "Limitando",
+"stateModerate": "Regulando",
+"stateReleased": "Liberado",
+"stateOff": "Apagado",
+"stateManual": "Activar manualmente",
+"stateUnknown": "Sin datos",
+"targetSub": "Objetivo PID {t} °C · muro {w} °C",
+"legacySub": "Liberación {r} °C",
+"legacySub2": "Liberación total ≤{r} °C, límite en {w} °C",
+"pidParam": "Parámetro PID",
+"pidUpdated": "{name} actualizado",
+"setFailed": "Error",
+"setFailedDetail": "Error: {d}",
+"pidResetDone": "PID restablecido",
+"restoreFailedDetail": "Error al restablecer: {d}",
+"wallSet": "Muro en {v} °C",
+"wallUnchanged": "Muro sin cambios",
+"intervalSet": "Intervalo en {v}",
+"boostOnMsg": "Alto rendimiento activado (100 %)",
+"boostOffMsg": "Límite normal restaurado (90 %)",
+"boostNeedWall": "Active primero el muro",
+"autogovOn": "Auto-corrección activada",
+"autogovOff": "Auto-corrección desactivada",
+"algoSwitched": "Algoritmo: {a}",
+"switchFailed": "Error al cambiar: {d}",
+"wallOffDone": "Muro desactivado",
+"wallOnDone": "Muro activado",
+"testRunningWall": "Prueba en curso; luego",
+"clusterLabel": "Clúster CPU",
+"noCluster": "Sin política cpufreq",
+"clusterUpper": "Tope {v}",
+"clusterReq": "Petición {v}",
+"renderError": "Error de render: {d}",
+"refreshFail": "Falló lectura de estado: revise módulo y root; vea Diagnóstico.",
+"govRestored": "{n} clústeres restaurados ({g})",
+"govRepairFailed": "Falló; revise uperf/Scene o ahorro",
+"confirmManualOn": "Diagnóstico revisado; ¿activar el muro manualmente?",
+"confirmWallOff": "¿Apagar el muro? Los 105 °C siguen; sale alto rendimiento.",
+"confirmManualEnable": "¿Diagnóstico confirmado y enviado? Activa el muro manualmente.",
+"busyWait": "Ocupado, espere",
+"pidUnavailable": "PID no disponible en antiguo",
+"offUser": "Apagado manual",
+"offSafety": "Apagado por seguridad",
+"badgeTitleManual": "Vea diagnóstico y active",
+"badgeTitleReopen": "Toque para reactivar el muro",
+"badgeTitleClose": "Toque para desactivar el muro",
+"testHintManual": "Confirme el diagnóstico y active el muro",
+"warnManual": "Lógica desconocida; muro inactivo. Copie el diagnóstico y active.",
+"warnWallOff": "Muro apagado; 105 °C del sistema sigue. Toque el distintivo para reactivar.",
+"warnNoSensor": "Sin lectura de CPU; no limita sin datos.",
+"warnDaemon": "Daemon caído; solo actúa el sistema.",
+"warnWatchdog": "Watchdog caído; reinicie.",
+"govWarn": "Governor {g}, CPU al mínimo; suele ser otro módulo o ahorro.",
+"govUperf": "uperf detectado; revise su modo o desactívelo.",
+"govOther": "Revise otros módulos o ahorro.",
+"govAuto": "Auto-corrección activa, 3 intentos máx.",
+"sysManual": "Modo seguro: frecuencias intactas; copie el diagnóstico.",
+"sysWallOffUser": "Control detenido; cooling del sistema activo.",
+"sysWallOffSafety": "Apagado por seguridad; cooling del sistema activo.",
+"sysTestBoost": "Aumento de prueba; se restaura al final.",
+"sysBoost": "Alto rendimiento 100 %; muro y cooling activos.",
+"sysCool": "Cooling del sistema limitando; se respeta el límite menor.",
+"sysClipped": "Límite del sistema menor; no se sobrescribe.",
+"sysGovPrefix": "Governor bloqueado en {g}; ",
+"sysFallback": "Se usó comprobación mínima (ver diagnóstico); ",
+"footUpdated": "Actualizado {t} · daemon {d} · watchdog {w}",
+"running": "activo",
+"notRunning": "inactivo",
+"ec_already_running": "Ya en curso",
+"ec_bad_algo": "Algoritmo no válido",
+"ec_bad_autogov_switch": "Interruptor de auto-corrección no válido",
+"ec_bad_boost": "Interruptor de rendimiento no válido",
+"ec_bad_interval": "Intervalo no válido",
+"ec_bad_pid_key": "Clave PID no válida",
+"ec_bad_pid_value": "Valor PID no válido",
+"ec_bad_strength": "Fuerza no válida",
+"ec_bad_wall": "Valor de muro no válido",
+"ec_bad_wall_switch": "Interruptor de muro no válido",
+"ec_daemon_down": "Daemon caído",
+"ec_governor_repair_failed": "Reparación de governor fallida",
+"ec_no_test_script": "Falta script de prueba",
+"ec_out_of_range": "Fuera de rango",
+"ec_remove_failed": "Error al eliminar",
+"ec_retired_param": "Parámetro retirado",
+"ec_test_running": "Prueba en curso",
+"ec_wall_off": "Muro desactivado",
+"ec_write_failed": "Error de escritura",
+"scaleTarget": "Objetivo {v} °C",
+"manualDetailsWarnings": "Avisos de comprobación: {v}",
+"manualDetailsDetail": "Detalle: {v}",
+"errNoKsuExec": "Sin canal de comandos",
+"pf_ok_fallback": "Reserva de comprobación",
+"dl_no_update": "Sin actualización",
+"dl_version_changed": "Versión cambiada; recompuebe",
+"dl_not_checked": "Sin comprobar aún",
+"dl_not_current": "Paquete en caché no es nuevo",
+"dl_download_failed": "Falló; revise la red",
+"dl_checksum_failed": "Suma de verificación falló; reintente",
+"dl_invalid_zip": "Paquete no válido",
+"dl_save_failed": "Error al guardar",
+"dl_check_failed": "Falló; revise la red"
+}
+};
+  var LANG_LIST = ['zh', 'en', 'ar', 'fr', 'ru', 'es'];
+  var state = { lang: 'en' };
+
+  function resolveLocale(tag) {
+    var s = String(tag === null || tag === undefined ? '' : tag).trim().toLowerCase();
+    if (!s) return '';
+    s = s.replace(/_/g, '-');
+    var m = /^([a-z]{2,3})(?:-[a-z0-9]+)*$/.exec(s);
+    var primary = m ? m[1] : s.split('-')[0];
+    if (primary === 'zh') return 'zh';
+    if (primary === 'en' || primary === 'ar' || primary === 'fr' || primary === 'ru' || primary === 'es') return primary;
+    return '';
+  }
+
+  function detectFromNavigator() {
+    try {
+      var nav = (typeof navigator !== 'undefined' && navigator) ? navigator : null;
+      if (!nav) return '';
+      var list = [];
+      if (nav.languages && nav.languages.length) {
+        for (var i = 0; i < nav.languages.length; i++) list.push(nav.languages[i]);
+      }
+      if (nav.language) list.push(nav.language);
+      for (var j = 0; j < list.length; j++) {
+        var r = resolveLocale(list[j]);
+        if (r) return r;
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  function t(key, vars) {
+    var d = I18N[state.lang] || I18N.en;
+    var s = (d[key] !== undefined) ? d[key] : ((I18N.en[key] !== undefined) ? I18N.en[key] : String(key));
+    if (vars) {
+      s = s.replace(/\{(\w+)\}/g, function (m, n) {
+        return (vars[n] !== undefined && vars[n] !== null) ? String(vars[n]) : m;
+      });
+    }
+    return s;
+  }
+
+  function applyGlobals() {
+    try {
+      if (typeof document === 'undefined' || !document.documentElement) return;
+      document.documentElement.lang = (state.lang === 'zh') ? 'zh-CN' : state.lang;
+      document.documentElement.dir = (state.lang === 'ar') ? 'rtl' : 'ltr';
+      document.title = t('docTitle');
+    } catch (e) {}
+  }
+
+  function setLang(code) {
+    var r = resolveLocale(code);
+    if (!r) r = 'en';
+    var changed = (r !== state.lang);
+    state.lang = r;
+    applyGlobals();
+    return changed;
+  }
+
+  function getLang() { return state.lang; }
+  function has(key) { return Object.prototype.hasOwnProperty.call(I18N.en, key); }
+
+  /* 启动：先用 navigator.languages / language；status.locale 到达后由主脚本覆盖。 */
+  state.lang = detectFromNavigator() || 'en';
+  applyGlobals();
+
+  global.TWI18N = {
+    t: t,
+    setLang: setLang,
+    lang: getLang,
+    has: has,
+    resolve: resolveLocale,
+    detect: detectFromNavigator,
+    langs: LANG_LIST
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>
+
 (function(){
   'use strict';
   var root = document.documentElement;
@@ -745,8 +2964,10 @@
     if (dark) root.classList.add('dark');
     else root.classList.remove('dark');
     if (btn) {
-      btn.setAttribute('aria-label', dark ? '切换到亮色主题' : '切换到暗色主题');
-      btn.title = dark ? '切换到亮色主题' : '切换到暗色主题';
+      var t = (window.TWI18N && window.TWI18N.t) ? window.TWI18N.t : function(k){ return k; };
+      var tl = t(dark ? 'themeToLight' : 'themeToDark');
+      btn.setAttribute('aria-label', tl);
+      btn.title = tl;
     }
     if (meta) meta.setAttribute('content', dark ? '#141218' : '#F7F2FA');
     setTimeout(function(){ root.classList.remove('theme-anim'); }, 320);
@@ -1041,11 +3262,52 @@
   };
   global.TWSim = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : globalThis);
-</script>
+})(typeof window !== 'undefined' ? window : globalThis);</script>
 <script>
 (function(){
   'use strict';
+
+  /* ============ i18n（六语言：zh / en / ar / fr / ru / es） ============ */
+  var I18N = window.TWI18N || null;
+  function T(k, v){ return I18N ? I18N.t(k, v) : String(k); }
+  function eachSel(sel, fn){
+    try {
+      if (!document.querySelectorAll) return;
+      var list = document.querySelectorAll(sel);
+      if (!list) return;
+      for (var i = 0; i < list.length; i++) fn(list[i]);
+    } catch (e) {}
+  }
+  function applyStatic(){
+    if (!I18N) return;
+    eachSel('[data-i18n]', function(el){
+      var k = el.getAttribute('data-i18n');
+      if (!k) return;
+      var v = el.getAttribute('data-i18n-v');
+      el.textContent = T(k, (v !== null && v !== undefined) ? {v: v} : null);
+    });
+    eachSel('[data-i18n-aria]', function(el){
+      var k = el.getAttribute('data-i18n-aria');
+      if (k) el.setAttribute('aria-label', T(k));
+    });
+    eachSel('[data-i18n-title]', function(el){
+      var k = el.getAttribute('data-i18n-title');
+      if (k) el.setAttribute('title', T(k));
+    });
+    eachSel('[data-i18n-placeholder]', function(el){
+      var k = el.getAttribute('data-i18n-placeholder');
+      if (k) el.setAttribute('placeholder', T(k));
+    });
+    var th = document.getElementById('themeBtn');
+    if (th) {
+      var isDark = !!(document.documentElement && document.documentElement.classList &&
+                      document.documentElement.classList.contains('dark'));
+      var tl = T(isDark ? 'themeToLight' : 'themeToDark');
+      th.setAttribute('aria-label', tl);
+      th.title = tl;
+    }
+  }
+  applyStatic();
 
   /* ============ 基础工具 ============ */
   var $ = function(id){ return document.getElementById(id); };
@@ -1054,9 +3316,9 @@
 
   if (!hasKsu) {
     var eb0 = $('errbox');
-    if (eb0) { eb0.style.display = 'block'; eb0.textContent = '请通过 KernelSU / SukiSU 管理器中的 WebUI 打开本页面。'; }
+    if (eb0) { eb0.style.display = 'block'; eb0.textContent = T('errNoKsu'); }
     var sb0 = $('stateBadge');
-    if (sb0) { sb0.textContent = '未连接'; sb0.className = 'badge unknown'; }
+    if (sb0) { sb0.textContent = T('notConnected'); sb0.className = 'badge unknown'; }
     return;
   }
 
@@ -1073,7 +3335,39 @@
   var Sim = window.TWSim || null;
 
   function errText(err){
-    return (err && err.message) ? String(err.message) : '命令错误';
+    if (err && err.tw === 'timeout') return T('errTimeout');
+    if (err && err.tw === 'noexec') return T('errNoKsuExec');
+    if (err && err.tw === 'exit') return T('cmdExit', {code: (err.code === undefined ? '' : err.code)});
+    if (err && err.message) return String(err.message);
+    return T('errCmd');
+  }
+  /* 把 ctl 的 err 码映射为本地化短句；未知码原样显示，避免丢诊断信息 */
+  function errInfo(r){
+    var e = (r && r.err) ? String(r.err) : '';
+    if (!e) return T('errCmd');
+    var s = e;
+    if (I18N && I18N.has('ec_' + e)) s = T('ec_' + e);
+    else if (I18N && I18N.has('dl_' + e)) s = T('dl_' + e);
+    if (e === 'out_of_range' && (hasVal(r.min) || hasVal(r.max))) {
+      s += ' (' + (hasVal(r.min) ? r.min : '?') + '\u2013' + (hasVal(r.max) ? r.max : '?') + '\u2103)';
+    }
+    return s;
+  }
+  function codeLabel(prefix, code, fallbackKey){
+    var c = (code === null || code === undefined) ? '' : String(code);
+    if (!c) return fallbackKey ? T(fallbackKey) : '';
+    var k = prefix + c;
+    return (I18N && I18N.has(k)) ? T(k) : c;
+  }
+  function pfLabel(code){ return codeLabel('pf_', code, 'pf_unknown'); }
+  function skLabel(kind){
+    var k = String(kind || '');
+    if (k === 'cpu' || k === 'physical') return T('skPhysical');
+    if (k === 'vendor') return T('skVendor');
+    if (k === 'soc') return T('skSoc');
+    if (k === 'fallback') return T('skFallback');
+    if (k === 'none') return T('skNone');
+    return k ? T('skUnknown') : '';
   }
   function parseJson(out){
     if (out === null || out === undefined) return null;
@@ -1094,21 +3388,22 @@
     return (v / 1000000).toFixed(2) + ' GHz';
   }
   function stateLabel(s){
-    if (s === 'throttling') return '限频中';
-    if (s === 'moderate') return '调节中';
-    if (s === 'released') return '已释放';
-    if (s === 'off') return '已关闭';
-    if (s === 'manual') return '待手动启用';
-    return '无数据';
+    if (s === 'throttling') return T('stateThrottling');
+    if (s === 'moderate') return T('stateModerate');
+    if (s === 'released') return T('stateReleased');
+    if (s === 'off') return T('stateOff');
+    if (s === 'manual') return T('stateManual');
+    return T('stateUnknown');
   }
   function fmtInterval(v){
-    if (v < 1000) return v + ' ms / 次';
+    if (v < 1000) return T('perMs', {v: v});
     var s = v / 1000;
-    return (s % 1 === 0 ? s.toFixed(0) : s.toFixed(2).replace(/0+$/, '')) + ' s / 次';
+    return T('perSec', {v: (s % 1 === 0 ? s.toFixed(0) : s.toFixed(2).replace(/0+$/, ''))});
   }
   function fmtMs(v){
     return (v !== null && v !== undefined && Number(v) >= 0) ? (Number(v) + 'ms') : '—';
   }
+  function fmtC(v){ return (v === null || v === undefined || v === '') ? '--' : String(v) + '℃'; }
   function hasVal(v){ return v !== null && v !== undefined; }
 
   /* 提示：优先用管理器原生 toast；不可用时落到页面底部 aria-live 区域 */
@@ -1178,14 +3473,14 @@
   function execCmd(cmd, timeoutMs){
     timeoutMs = timeoutMs || 12000;
     return new Promise(function(resolve, reject){
-      if (!window.ksu || !window.ksu.exec) { reject(new Error('no ksu exec')); return; }
+      if (!window.ksu || !window.ksu.exec) { var ne = new Error('noexec'); ne.tw = 'noexec'; reject(ne); return; }
       var cb = '__tw_cb_' + (++cmdSeq);
       var done = false;
       var timer = setTimeout(function(){
         if (done) return;
         done = true;
         try { delete window[cb]; } catch(e) {}
-        reject(new Error('命令超时'));
+        var te = new Error('timeout'); te.tw = 'timeout'; reject(te);
       }, timeoutMs);
       window[cb] = function(code, out, err){
         try {
@@ -1196,7 +3491,11 @@
           out = (out === null || out === undefined) ? '' : String(out);
           err = (err === null || err === undefined) ? '' : String(err);
           if (out.length > 0 || code === 0) resolve(out);
-          else reject(new Error(err || ('exit ' + code)));
+          else {
+            var ex = new Error('exit');
+            ex.tw = 'exit'; ex.code = code;
+            reject(ex);
+          }
         } catch(e) {
           try { reject(e); } catch(_e) {}
         }
@@ -1261,6 +3560,8 @@
   var lastTest = null;
   var lastLiveTest = null;
   var drag = {wall:false, interval:false, pid:false};
+  /* 温度墙待应用值：拖动只改这个值，点 applyBtn 才 set；成功清除，失败保留 */
+  var pendingWall = null;
   var refreshSeq = 0;
   var refreshApplied = 0;
   var refreshTimer = null;
@@ -1284,6 +3585,32 @@
   function interactingNow(){
     return !!(drag.wall || drag.interval || drag.pid || intervalFocused);
   }
+  /* 已生效的温度墙：以 ctl status 为准，拖动期间的旧值不被当作已应用 */
+  function appliedWallNow(){
+    if (lastData) {
+      var x = Number(lastData.wall);
+      if (isFinite(x) && x > 0) return x;
+    }
+    if (lastAppliedWall !== null && isFinite(Number(lastAppliedWall))) return Number(lastAppliedWall);
+    var w = Number(slider && slider.value);
+    return (isFinite(w) && w > 0) ? w : 95;
+  }
+  /* 滑块/标签显示值：有待应用值就显示它 */
+  function effectiveWall(){
+    if (pendingWall !== null) return pendingWall;
+    return appliedWallNow();
+  }
+  function wallDirty(){
+    if (pendingWall === null) return false;
+    return Math.round(Number(pendingWall)) !== Math.round(appliedWallNow());
+  }
+  function updatePendingUi(){
+    var el = $('wallPending');
+    var dirty = wallDirty();
+    if (!el) return;
+    el.style.display = dirty ? '' : 'none';
+    el.textContent = dirty ? T('wallPending', {v: Math.round(Number(pendingWall))}) : '';
+  }
 
   /* ============ 数值滑杆 ============ */
   function setRangeUi(el, v, lo, hi){
@@ -1300,24 +3627,26 @@
     if (v < wallMin) v = wallMin;
     if (v > wallMax) v = wallMax;
     rel = Math.round(Number(rel));
-    if (!isFinite(rel) || rel >= v) rel = Math.max(40, v - 10);
+    /* v 是显示值（可能是待应用值）；PID 目标/释放值仍按已生效的温度墙计算，未应用前不改控制参数 */
+    var tw = Math.round(appliedWallNow());
+    if (tw < wallMin) tw = wallMin;
+    if (tw > wallMax) tw = wallMax;
+    if (!isFinite(rel) || rel >= tw) rel = Math.max(40, tw - 10);
     var wv = $('wallVal');
     if (wv) wv.textContent = v + '℃';
     if (algo === 'pid') {
-      // target 以 ctl status 为准：非拖动时保留已同步的 targetC（只做范围收敛），
-      // 拖动墙值时按当前 margin 联动；不再无条件用 wall-margin 覆盖。
-      if (drag.wall || !isFinite(targetC)) targetC = Math.max(40, v - margin);
-      targetC = clampNum(targetC, Math.max(40, v - 10), v - 1, v - 1);
-      margin = v - targetC;
+      if (drag.wall || !isFinite(targetC) || targetC <= 0) targetC = Math.max(40, tw - margin);
+      targetC = clampNum(targetC, Math.max(40, tw - 10), tw - 1, tw - 1);
+      margin = tw - targetC;
       var sr = $('scaleRelease');
-      if (sr) sr.textContent = '目标 ' + targetC + '℃';
+      if (sr) sr.textContent = T('scaleTarget', {v: targetC});
       var rs = $('releaseSub');
-      if (rs) rs.textContent = 'PID 目标 ' + targetC + '℃ · 硬墙 ' + v + '℃';
+      if (rs) rs.textContent = T('targetSub', {t: targetC, w: tw});
     } else {
       var sr2 = $('scaleRelease');
-      if (sr2) sr2.textContent = '释放 ' + rel + '℃';
+      if (sr2) sr2.textContent = T('legacySub', {r: rel});
       var rs2 = $('releaseSub');
-      if (rs2) rs2.textContent = '≤ ' + rel + '℃ 全释放，' + v + '℃ 满限';
+      if (rs2) rs2.textContent = T('legacySub2', {r: rel, w: v});
     }
     var smin = $('scaleMin');
     if (smin) smin.textContent = wallMin + '℃';
@@ -1330,7 +3659,8 @@
       slider.style.setProperty('--pct', pct + '%');
       if (!drag.wall) slider.value = String(v);
     }
-    syncTargetUi(v);
+    updatePendingUi();
+    syncTargetUi(tw);
   }
   function configWallNow(){
     var w = Number(slider && slider.value);
@@ -1410,7 +3740,7 @@
     strength = savedPid.strength;
     timeMs = savedPid.time;
     syncPidUi();
-    if (lastData) updateSliderUi(lastData.wall, lastData.release);
+    if (lastData) updateSliderUi(effectiveWall(), (pendingWall !== null ? Math.max(40, pendingWall - 10) : lastData.release));
     drawTestChart();
     refreshButtonStates();
   }
@@ -1434,13 +3764,13 @@
 
   /* ============ PID 参数操作 ============ */
   function pidName(key){
-    if (key === 'target') return '目标温度';
-    if (key === 'kp') return 'P 增益';
-    if (key === 'ki') return 'I 增益';
-    if (key === 'kd') return 'D 增益';
-    if (key === 'strength') return '降频强度';
-    if (key === 'time') return '降频时间';
-    return 'PID 参数';
+    if (key === 'target') return T('advTarget');
+    if (key === 'kp') return T('advKp');
+    if (key === 'ki') return T('advKi');
+    if (key === 'kd') return T('advKd');
+    if (key === 'strength') return T('advStrength');
+    if (key === 'time') return T('advTime');
+    return T('pidParam');
   }
   function applyPidResult(r, okMsg){
     margin = Number(r.margin);
@@ -1459,7 +3789,7 @@
     if (!isFinite(timeMs)) timeMs = savedPid.time;
     syncPidUi();
     savePidUi();
-    if (lastData) updateSliderUi(lastData.wall, lastData.release);
+    if (lastData) updateSliderUi(effectiveWall(), (pendingWall !== null ? Math.max(40, pendingWall - 10) : lastData.release));
     drawTestChart();
     refreshButtonStates();
     if (okMsg) toast(okMsg);
@@ -1477,16 +3807,16 @@
       pidBusy = false;
       var r = parseJson(out);
       if (r && r.ok) {
-        applyPidResult(r, (label || pidName(key)) + '已更新');
+        applyPidResult(r, T('pidUpdated', {name: (label || pidName(key))}));
       } else {
         restorePidUi();
-        toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
+        toast(T('setFailedDetail', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       pidBusy = false;
       restorePidUi();
-      toast('设置失败: ' + errText(err));
+      toast(T('setFailedDetail', {d: errText(err)}));
       refresh();
     });
   }
@@ -1499,26 +3829,30 @@
       pidBusy = false;
       var r = parseJson(out);
       if (r && r.ok) {
-        applyPidResult(r, 'PID 参数已恢复默认');
+        applyPidResult(r, T('pidResetDone'));
       } else {
         restorePidUi();
-        toast('恢复失败' + (r && r.err ? ': ' + r.err : ''));
+        toast(T('restoreFailedDetail', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       pidBusy = false;
       restorePidUi();
-      toast('恢复失败: ' + errText(err));
+      toast(T('restoreFailedDetail', {d: errText(err)}));
       refresh();
     });
   }
 
   /* ============ 温度墙 / 查询间隔 ============ */
+  /* 只有点击 applyBtn 才会进入这里；v 为待应用值 */
   function applyWall(v){
     v = Math.round(Number(v));
     if (!isFinite(v)) return;
     if (testRunning || applying || wallBusy || !lastData) return;
-    if (lastAppliedWall !== null && v === Math.round(Number(lastAppliedWall))) {
+    var aw = Math.round(appliedWallNow());
+    if (v === aw) {
+      pendingWall = null;
+      updatePendingUi();
       refreshButtonStates();
       return;
     }
@@ -1528,19 +3862,42 @@
       applying = false;
       var r = parseJson(out);
       if (r && r.ok) {
-        lastAppliedWall = Number(r.wall);
-        toast('温度墙已设为 ' + r.wall + '℃');
-        updateSliderUi(r.wall, r.release);
+        var nw = Math.round(Number(r.wall));
+        lastAppliedWall = nw;
+        pendingWall = null;             /* 成功后清除待应用 */
+        if (lastData) {
+          var nd = {};
+          for (var k in lastData) nd[k] = lastData[k];
+          nd.wall = nw;
+          if (hasVal(r.release)) nd.release = Number(r.release);
+          if (hasVal(r.target)) {
+            nd.target = Number(r.target);
+            nd.margin = nw - Number(r.target);
+            targetC = Number(r.target);
+            margin = nd.margin;
+          }
+          lastData = nd;
+        }
+        toast(T('wallSet', {v: r.wall}));
+        updateSliderUi(nw, (hasVal(r.release) ? r.release : Math.max(40, nw - 10)));
+        updatePendingUi();
         refreshButtonStates();
         drawTestChart();
         setTimeout(refresh, 300);
       } else {
-        toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
+        /* 失败保留待应用值，滑块/标签不回弹 */
+        pendingWall = v;
+        updatePendingUi();
+        toast(T('setFailedDetail', {d: errInfo(r)}));
+        refreshButtonStates();
         refresh();
       }
     }, function(err){
       applying = false;
-      toast('设置失败: ' + errText(err));
+      pendingWall = v;                  /* 失败保留待应用值 */
+      updatePendingUi();
+      toast(T('setFailedDetail', {d: errText(err)}));
+      refreshButtonStates();
       refresh();
     });
   }
@@ -1559,18 +3916,18 @@
         intervalMs = Number(r.interval_ms) || v;
         savedInterval = intervalMs;
         updateIntervalUi(intervalMs, true);
-        toast('查询间隔已设为 ' + fmtInterval(intervalMs));
+        toast(T('intervalSet', {v: fmtInterval(intervalMs)}));
         refreshButtonStates();
         setTimeout(refresh, 250);
       } else {
         updateIntervalUi(savedInterval, true);
-        toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
+        toast(T('setFailedDetail', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       intervalBusy = false;
       updateIntervalUi(savedInterval, true);
-      toast('设置失败: ' + errText(err));
+      toast(T('setFailedDetail', {d: errText(err)}));
       refresh();
     });
   }
@@ -1592,18 +3949,18 @@
         var on = (Number(r.boost !== undefined ? r.boost : r.unlock) === 1);
         setBoostUi(on);
         refreshButtonStates();
-        toast(on ? '高性能模式已开启：请求上限提高到硬件 100%（温度墙继续生效）' : '已恢复常规频率上限（硬件 90%）');
+        toast(on ? T('boostOnMsg') : T('boostOffMsg'));
         setTimeout(refresh, 300);
       } else {
         setBoostUi(boostOn);
         var e = r && r.err;
-        toast(e === 'wall_off' ? '温控墙已关闭：请先打开温控墙再开启高性能模式' : ('设置失败' + (e ? ': ' + e : '')));
+        toast(e === 'wall_off' ? T('boostNeedWall') : T('setFailedDetail', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       boostBusy = false;
       setBoostUi(boostOn);
-      toast('设置失败: ' + errText(err));
+      toast(T('setFailedDetail', {d: errText(err)}));
       refresh();
     });
   }
@@ -1617,17 +3974,17 @@
         autoGovOn = (Number(r.auto_gov) === 1);
         if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
         refreshButtonStates();
-        toast(autoGovOn ? '已开启 powersave governor 自动修复' : '已关闭 powersave governor 自动修复');
+        toast(autoGovOn ? T('autogovOn') : T('autogovOff'));
         setTimeout(refresh, 250);
       } else {
         if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
-        toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
+        toast(T('setFailedDetail', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       autoGovBusy = false;
       if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
-      toast('设置失败: ' + errText(err));
+      toast(T('setFailedDetail', {d: errText(err)}));
       refresh();
     });
   }
@@ -1642,17 +3999,17 @@
         algo = (r.algo === 'legacy') ? 'legacy' : 'pid';
         renderAlgo();
         refreshButtonStates();
-        if (lastData) updateSliderUi(lastData.wall, lastData.release);
+        if (lastData) updateSliderUi(effectiveWall(), (pendingWall !== null ? Math.max(40, pendingWall - 10) : lastData.release));
         drawTestChart();
-        toast('控制算法: ' + (algo === 'pid' ? 'PID（PI + 斜率阻尼）' : '旧版线性'));
+        toast(T('algoSwitched', {a: (algo === 'pid' ? T('algoPid') : T('algoLegacy'))}));
         setTimeout(refresh, 300);
       } else {
-        toast('切换失败' + (r && r.err ? ': ' + r.err : ''));
+        toast(T('switchFailed', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       algoBusy = false;
-      toast('切换失败: ' + errText(err));
+      toast(T('switchFailed', {d: errText(err)}));
       refresh();
     });
   }
@@ -1671,18 +4028,17 @@
         }
         if (turnOn) manualNeeded = false;
         refreshButtonStates();
-        toast(wallOff ? '本模块温控墙已关闭' : '本模块温控墙已打开');
+        toast(wallOff ? T('wallOffDone') : T('wallOnDone'));
         if (after) after(r);
         setTimeout(refresh, 250);
       } else {
         var e = r && r.err;
-        toast(e === 'test_running' ? '烤机测试进行中，结束或停止后再切换温控墙' :
-              ('切换失败' + (e ? ': ' + e : '')));
+        toast(e === 'test_running' ? T('testRunningWall') : T('switchFailed', {d: errInfo(r)}));
         refresh();
       }
     }, function(err){
       wallBusy = false;
-      toast('切换失败: ' + errText(err));
+      toast(T('switchFailed', {d: errText(err)}));
       refresh();
     });
   }
@@ -1760,6 +4116,9 @@
     }
     return a.length >= 2 ? a.join(' ') : '';
   }
+  function escHtml(x){
+    return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
   function legendItem(cls, text){
     var s = document.createElement('span');
     s.className = cls;
@@ -1789,13 +4148,13 @@
     var fTop = Math.max(fmax, maxSampleFreq, 1) / 1000000 * 1.06;
     var tLo = 20, tHi = Math.max(110, Math.ceil((Math.max(maxTemp, wall, trip, 100) + 4) / 10) * 10);
     var xMax = Math.max(4, Math.ceil(maxT + 0.5));
-    var W = 400, H = 270, L = 42, R = 54, T = 20, B = 34;
-    var pw = W - L - R, ph = H - T - B;
+    var W = 400, H = 270, L = 42, R = 54, TOP = 20, B = 34;
+    var pw = W - L - R, ph = H - TOP - B;
     function X(t){ return L + Math.max(0, Math.min(xMax, t)) / xMax * pw; }
-    function YT(v){ return T + (tHi - v) / (tHi - tLo) * ph; }
-    function YF(f){ return T + (1 - Math.max(0, Math.min(fTop, f))) / fTop * ph; }
+    function YT(v){ return TOP + (tHi - v) / (tHi - tLo) * ph; }
+    function YF(f){ return TOP + (1 - Math.max(0, Math.min(fTop, f))) / fTop * ph; }
     var a = [];
-    a.push('<line x1="'+L+'" y1="'+T+'" x2="'+L+'" y2="'+(H-B)+'" class="axis"/>');
+    a.push('<line x1="'+L+'" y1="'+TOP+'" x2="'+L+'" y2="'+(H-B)+'" class="axis"/>');
     a.push('<line x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'" class="axis"/>');
     var tickTemps = [40,60,80,100];
     for (var ti = 0; ti < tickTemps.length; ti++) {
@@ -1810,22 +4169,22 @@
       var xx = X(tt);
       a.push('<text x="'+xx.toFixed(2)+'" y="'+(H-9)+'" text-anchor="middle">'+(Math.round(tt*10)/10)+'s</text>');
     }
-    a.push('<text x="'+(L-5)+'" y="'+(T+9)+'" text-anchor="end">℃</text>');
+    a.push('<text x="'+(L-5)+'" y="'+(TOP+9)+'" text-anchor="end">℃</text>');
     for (var fi = 0; fi <= 3; fi++) {
       var fv = fTop * fi / 3;
       var fy = YF(fv);
       a.push('<text x="'+(W-R+5)+'" y="'+(fy+3).toFixed(2)+'" text-anchor="start">'+fv.toFixed(2)+'</text>');
     }
-    a.push('<text x="'+(W-R+5)+'" y="'+(T+9)+'" text-anchor="start">GHz</text>');
+    a.push('<text x="'+(W-R+5)+'" y="'+(TOP+9)+'" text-anchor="start">GHz</text>');
     a.push('<line x1="'+L+'" y1="'+YT(wall).toFixed(2)+'" x2="'+(W-R)+'" y2="'+YT(wall).toFixed(2)+'" class="wall-line"/>');
-    a.push('<text x="'+(W-R-2)+'" y="'+(YT(wall)-3).toFixed(2)+'" text-anchor="end" class="line-label">墙 '+Math.round(wall)+'℃</text>');
+    a.push('<text x="'+(W-R-2)+'" y="'+(YT(wall)-3).toFixed(2)+'" text-anchor="end" class="line-label">'+escHtml(T('chartLabelWall', {v: Math.round(wall)}))+'</text>');
     if (showTestWall) {
       a.push('<line x1="'+L+'" y1="'+YT(testWall).toFixed(2)+'" x2="'+(W-R)+'" y2="'+YT(testWall).toFixed(2)+'" class="tested-wall"/>');
-      a.push('<text x="'+(L+3)+'" y="'+(YT(testWall)+11).toFixed(2)+'" class="line-label">测试墙 '+Math.round(testWall)+'℃</text>');
+      a.push('<text x="'+(L+3)+'" y="'+(YT(testWall)+11).toFixed(2)+'" class="line-label">'+escHtml(T('chartLabelTestWall', {v: Math.round(testWall)}))+'</text>');
     }
     if (trip > 0) {
       a.push('<line x1="'+L+'" y1="'+YT(trip).toFixed(2)+'" x2="'+(W-R)+'" y2="'+YT(trip).toFixed(2)+'" class="trip-line"/>');
-      a.push('<text x="'+(L+3)+'" y="'+(YT(trip)-3).toFixed(2)+'" class="line-label">内核 trip（只读） '+Math.round(trip)+'℃</text>');
+      a.push('<text x="'+(L+3)+'" y="'+(YT(trip)-3).toFixed(2)+'" class="line-label">'+escHtml(T('chartLabelTrip', {v: Math.round(trip)}))+'</text>');
     }
     var tempPts = [], freqPts = [];
     for (var si = 0; si < samples.length; si++) {
@@ -1860,33 +4219,34 @@
     var lg = $('testChartLegend');
     if (lg) {
       while (lg.firstChild) lg.removeChild(lg.firstChild);
-      lg.appendChild(legendItem('lg-temp', '温度'));
-      lg.appendChild(legendItem('lg-freq', '主频'));
-      lg.appendChild(legendItem('lg-wall', '模块墙'));
-      if (showTestWall) lg.appendChild(legendItem('lg-wall', '测试墙'));
-      lg.appendChild(legendItem('lg-trip', '内核 trip（只读）'));
-      if (pred) lg.appendChild(legendItem('lg-pred', '预测（当前参数）'));
+      lg.appendChild(legendItem('lg-temp', T('chartTemp')));
+      lg.appendChild(legendItem('lg-freq', T('chartFreq')));
+      lg.appendChild(legendItem('lg-wall', T('chartWall')));
+      if (showTestWall) lg.appendChild(legendItem('lg-wall', T('chartTestWall')));
+      lg.appendChild(legendItem('lg-trip', T('chartTrip')));
+      if (pred) lg.appendChild(legendItem('lg-pred', T('chartPred')));
     }
   }
 
   /* ============ 测试状态渲染 ============ */
   function phaseLabel(p){
-    if (p === 'heating') return '加热中';
-    if (p === 'holding') return '已越墙 · 观察降频';
-    if (p === 'recovering') return '已停载 · 观察回墙';
-    if (p === 'starting') return '准备中';
-    if (p === 'done') return '收尾';
-    return p ? String(p) : '准备中';
+    if (p === 'preparing') return T('phaseStarting');
+    if (p === 'heating') return T('phaseHeating');
+    if (p === 'holding') return T('phaseHolding');
+    if (p === 'recovering') return T('phaseRecovering');
+    if (p === 'starting') return T('phaseStarting');
+    if (p === 'done') return T('phaseDone');
+    return p ? String(p) : T('phaseStarting');
   }
   function verdictLabel(v){
-    if (v === 'pass') return '通过';
-    if (v === 'warn') return '注意';
-    if (v === 'fail') return '失败';
-    if (v === 'inconclusive') return '无法判断';
-    if (v === 'error') return '错误';
-    if (v === 'cancelled') return '已停止';
-    if (v === 'incomplete') return '未完成（已保留数据）';
-    return '未测试';
+    if (v === 'pass') return T('verdictPass');
+    if (v === 'warn') return T('verdictWarn');
+    if (v === 'fail') return T('verdictFail');
+    if (v === 'inconclusive') return T('verdictInconclusive');
+    if (v === 'error') return T('verdictError');
+    if (v === 'cancelled') return T('verdictCancelled');
+    if (v === 'incomplete') return T('verdictIncomplete');
+    return T('verdictNone');
   }
   var VERDICT_CLASSES = {pass:1, warn:1, fail:1, error:1, inconclusive:1, cancelled:1, incomplete:1};
 
@@ -1905,12 +4265,15 @@
     if (te) te.textContent = isFinite(el) ? (el / 1000).toFixed(1) + 's' : '';
     var tt = $('testTemp');
     if (tt) tt.textContent = (st.temp_c === null || st.temp_c === undefined) ? '--' : String(st.temp_c);
-    var meta = '峰值 ' + (hasVal(st.peak_c) ? st.peak_c : '--') + '℃ · 墙 ' + (hasVal(st.wall) ? st.wall : '--') + '℃';
-    if (Number(st.crossed) === 1) meta += ' · 已越墙';
-    if (Number(st.control_ms) >= 0) meta += ' · 降频 ' + st.control_ms + 'ms';
-    if (Number(st.recover_ms) >= 0) meta += ' · 回墙 ' + st.recover_ms + 'ms';
-    if (Number(st.wall_reduced) === 1) meta += ' · 测试墙临时 70℃';
-    if (Number(st.boost_ok) === 1) meta += ' · 自动提速生效';
+    var parts = [];
+    parts.push(T('metaPeak', {v: (hasVal(st.peak_c) ? st.peak_c : '--')}));
+    parts.push(T('metaWall', {v: (hasVal(st.wall) ? st.wall : '--')}));
+    if (Number(st.crossed) === 1) parts.push(T('metaCrossed'));
+    if (Number(st.control_ms) >= 0) parts.push(T('metaControl', {v: st.control_ms}));
+    if (Number(st.recover_ms) >= 0) parts.push(T('metaRecover', {v: st.recover_ms}));
+    if (Number(st.wall_reduced) === 1) parts.push(T('metaWallReduced'));
+    if (Number(st.boost_ok) === 1) parts.push(T('metaBoost'));
+    var meta = parts.join(' · ');
     var tm = $('testMeta');
     if (tm) tm.textContent = meta;
     var pct = Math.min(100, Math.round((isFinite(el) ? el : 0) / 15000 * 100));
@@ -1918,6 +4281,50 @@
     if (bar) bar.style.width = pct + '%';
     drawTestChart();
     updateTestUi();
+  }
+  function testSummaryKey(st){
+    var v = String(st.verdict || '');
+    var c = hasVal(st.control_ms) ? Number(st.control_ms) : -1;
+    var r = hasVal(st.recover_ms) ? Number(st.recover_ms) : -1;
+    var freq = hasVal(st.freq_release_ms) ? Number(st.freq_release_ms) : -1;
+    var peak = hasVal(st.peak_c) ? Number(st.peak_c) : -1;
+    var wall = hasVal(st.wall) ? Number(st.wall) : -1;
+    if (v === 'cancelled') return {verdict: v, summary: T('sumCancelled'), advice: T('advCancelled')};
+    if (v === 'incomplete') {
+      return {
+        verdict: v,
+        summary: T('sumIncomplete', {ms: (hasVal(st.elapsed_ms) ? st.elapsed_ms : 0), n: (hasVal(st.sample_count) ? st.sample_count : 0)}),
+        advice: T('advIncomplete')
+      };
+    }
+    if (v === 'pass') {
+      if (Number(st.crossed) === 1) {
+        return {verdict: v, summary: T('sumPass', {c: (c >= 0 ? c : '--'), r: (r >= 0 ? r : '--')}), advice: T('advPass')};
+      }
+      return {verdict: v, summary: T('sumPassLow', {p: peak}), advice: T('advPass')};
+    }
+    if (v === 'warn') {
+      var sum = T('sumWarnGeneric');
+      if (Number(st.crossed) === 1) {
+        if (c >= 0 && c <= 500 && r >= 0 && r <= 500 && freq < 0) sum = T('sumWarnNoFreq', {r: r});
+        else if (c >= 0 && c <= 500 && r >= 0 && r <= 500) sum = T('sumWarnHot', {c: c});
+        else if (c >= 0 && c <= 500 && r >= 0) sum = T('sumWarnSlow', {c: c, r: r});
+        else if (c >= 0 && c <= 500) sum = T('sumWarnNoRecover', {c: c});
+      }
+      return {verdict: v, summary: sum, advice: T('advWarn')};
+    }
+    if (v === 'fail') {
+      var fs = T('sumFail');
+      if (Number(st.crossed) === 1 && c >= 0) fs = T('sumFailSlow', {c: c});
+      return {verdict: v, summary: fs, advice: T('advFail')};
+    }
+    if (v === 'inconclusive') {
+      if (Number(st.governor_locked) === 1) return {verdict: v, summary: T('sumInconclusiveGov'), advice: T('advInconclusive')};
+      if (Number(st.crossed) !== 1 && peak >= 0 && wall > 0) return {verdict: v, summary: T('sumInconclusiveLow', {p: peak, w: wall}), advice: T('advInconclusive')};
+      return {verdict: v, summary: T('sumInconclusive'), advice: T('advInconclusive')};
+    }
+    if (v === 'error') return {verdict: 'error', summary: T('sumError'), advice: T('advError')};
+    return {verdict: v || 'inconclusive', summary: T('verdictNone'), advice: ''};
   }
   function renderTestResult(st){
     if (!st) return;
@@ -1927,43 +4334,51 @@
     if (live) live.classList.remove('show');
     var box = $('testResult');
     if (!box) return;
+    var sm = testSummaryKey(st);
     var verdict = String(st.verdict || 'error');
     var metrics = [];
-    if (hasVal(st.peak_c)) metrics.push(['峰值', st.peak_c + '℃']);
-    if (hasVal(st.wall)) metrics.push(['温度墙', st.wall + '℃']);
-    if (Number(st.wall_reduced) === 1 && hasVal(st.original_wall)) metrics.push(['原温度墙', st.original_wall + '℃']);
-    metrics.push(['越墙', Number(st.crossed) ? '是' : '否']);
-    metrics.push(['控制响应', fmtMs(st.control_ms)]);
-    metrics.push(['回墙（带载）', fmtMs(st.recover_ms)]);
-    if (hasVal(st.freq_release_ms)) metrics.push(['频率释放', fmtMs(st.freq_release_ms)]);
-    if (Number(st.recover_after_stop_ms) >= 0) metrics.push(['回墙（停载后）', fmtMs(st.recover_after_stop_ms)]);
-    metrics.push(['控制方式', '独立测试墙（不调用 PID）']);
+    if (hasVal(st.peak_c)) metrics.push([T('mPeak'), fmtC(st.peak_c)]);
+    if (hasVal(st.wall)) metrics.push([T('mWall'), fmtC(st.wall)]);
+    if (Number(st.wall_reduced) === 1 && hasVal(st.original_wall)) metrics.push([T('mOrigWall'), fmtC(st.original_wall)]);
+    metrics.push([T('mCrossed'), Number(st.crossed) ? T('mYes') : T('mNo')]);
+    metrics.push([T('mControl'), fmtMs(st.control_ms)]);
+    metrics.push([T('mRecoverLoaded'), fmtMs(st.recover_ms)]);
+    if (hasVal(st.freq_release_ms)) metrics.push([T('mFreqRelease'), fmtMs(st.freq_release_ms)]);
+    if (Number(st.recover_after_stop_ms) >= 0) metrics.push([T('mRecoverAfterStop'), fmtMs(st.recover_after_stop_ms)]);
+    metrics.push([T('mControlMode'), T('mControlModeVal')]);
     if (hasVal(st.boost_ok)) {
-      var boostText = Number(st.boost_ok) ? '生效' :
-        (st.boost_reason === 'test_wall' ? '测试墙降频生效' :
-         (st.boost_reason === 'governor_locked' ? 'governor 被锁定' :
-          (st.boost_reason === 'system_limit' ? '被系统限制' : '未生效')));
-      metrics.push(['自动提速', boostText]);
+      var boostText = Number(st.boost_ok) ? T('mBoostOn') :
+        (st.boost_reason === 'test_wall' ? T('mBoostByTestWall') :
+         (st.boost_reason === 'governor_locked' ? T('mBoostByGov') :
+          (st.boost_reason === 'system_limit' ? T('mBoostBySystem') : T('mBoostOff'))));
+      metrics.push([T('mBoost'), boostText]);
     }
-    if (Number(st.wall_reduced) === 1) metrics.push(['测试墙', '临时 70℃']);
-    if (hasVal(st.cores) && Number(st.cores) > 0) metrics.push(['负载核数', String(st.cores)]);
-    if (hasVal(st.sample_count) && Number(st.sample_count) > 0) metrics.push(['采样数', String(st.sample_count)]);
-    if (Number(st.complete) === 0) metrics.push(['完整', '否（中断）']);
-    if (hasVal(st.elapsed_ms)) metrics.push(['耗时', (Number(st.elapsed_ms) / 1000).toFixed(1) + 's']);
+    if (Number(st.wall_reduced) === 1) {
+      var wr = '';
+      var wrr = (st.wall_reduced_reason === undefined || st.wall_reduced_reason === null) ? '' : String(st.wall_reduced_reason);
+      if (wrr === 'system_limit_repeated_writeback') wr = T('rrRepeat');
+      else if (wrr === 'system_limit_original_wall_70') wr = T('rrOriginal');
+      else if (wrr) wr = wrr;
+      metrics.push([T('mTestWall'), wr ? T('wallReducedVal', {r: wr}) : T('mTestWallVal')]);
+    }
+    if (hasVal(st.cores) && Number(st.cores) > 0) metrics.push([T('mCores'), String(st.cores)]);
+    if (hasVal(st.sample_count) && Number(st.sample_count) > 0) metrics.push([T('mSamples'), String(st.sample_count)]);
+    if (Number(st.complete) === 0) metrics.push([T('mComplete'), T('mIncomplete')]);
+    if (hasVal(st.elapsed_ms)) metrics.push([T('mElapsed'), (Number(st.elapsed_ms) / 1000).toFixed(1) + 's']);
 
     while (box.firstChild) box.removeChild(box.firstChild);
     var badge = document.createElement('div');
     badge.className = 'test-verdict ' + (VERDICT_CLASSES[verdict] ? verdict : 'inconclusive');
-    badge.textContent = verdictLabel(verdict);
+    badge.textContent = verdictLabel(sm.verdict);
     box.appendChild(badge);
     var reason = document.createElement('div');
     reason.className = 'test-reason';
-    reason.textContent = st.reason ? String(st.reason) : '';
+    reason.textContent = sm.summary;
     box.appendChild(reason);
-    if (st.advice) {
+    if (sm.advice) {
       var adv = document.createElement('div');
       adv.className = 'test-advice';
-      adv.textContent = String(st.advice);
+      adv.textContent = sm.advice;
       box.appendChild(adv);
     }
     var grid = document.createElement('div');
@@ -2012,7 +4427,7 @@
       if (!st) {
         testPollFails++;
         if (testPollFails < 5) scheduleTestPoll(gen, 500);
-        else { testRunning = false; stopTestPolling(); updateTestUi(); toast('测试状态读取失败'); }
+        else { testRunning = false; stopTestPolling(); updateTestUi(); toast(T('testStatusFail')); }
         return;
       }
       testPollFails = 0;
@@ -2030,7 +4445,7 @@
       if (gen !== testPollGen || !testRunning) return;
       testPollFails++;
       if (testPollFails < 5) scheduleTestPoll(gen, 500);
-      else { testRunning = false; stopTestPolling(); updateTestUi(); toast('测试状态读取失败'); }
+      else { testRunning = false; stopTestPolling(); updateTestUi(); toast(T('testStatusFail')); }
     });
   }
   function clearTestViews(){
@@ -2085,7 +4500,7 @@
 
     var tb = $('testBtn');
     if (tb) {
-      tb.textContent = testRunning ? '测试中…' : '开始测试';
+      tb.textContent = testRunning ? T('testRunningBtn') : T('testStart');
       tb.disabled = notReady || busy;
     }
     var stopBtn = $('testStop');
@@ -2100,18 +4515,20 @@
       bs.disabled = bsDisabled;
       bs.setAttribute('aria-disabled', bsDisabled ? 'true' : 'false');
       var hint = '';
-      if (wallOff) hint = '温控墙已关闭：关闭墙与高性能模式互斥，关闭期间不能开启；重新打开温控墙后再按需开启。';
-      else if (manualNeeded) hint = '安全模式（待手动启用）下不能开启高性能模式。';
-      else if (testRunning) hint = '烤机测试进行中，结束后再修改高性能模式。';
-      else if (backendBlocked) hint = '守护进程或温度读数不可用，暂不能修改高性能模式。';
+      if (wallOff) hint = T('boostHintWallOff');
+      else if (manualNeeded) hint = T('boostHintManual');
+      else if (testRunning) hint = T('boostHintTest');
+      else if (backendBlocked) hint = T('boostHintBackend');
       var bh = $('boostHint');
       if (bh) { bh.textContent = hint; bh.classList.toggle('show', !!hint); }
-      bs.title = hint || '高性能模式：请求上限提高到硬件最高 100%';
+      bs.title = hint || T('boostTitle');
+      bs.setAttribute('aria-label', bs.title);
     }
     setDisabled('stateBadge', wallBusy || testRunning || !lastData);
     setDisabled('manualEnableBtn', wallBusy || testRunning || !lastData);
-    setDisabled('applyBtn', applying || testRunning || !lastData || wallBusy ||
-      (lastAppliedWall !== null && Math.round(Number(slider.value)) === Math.round(Number(lastAppliedWall))));
+    /* 待应用温度墙：无待应用（未拖动）/ 忙 / 烤机中 / wall_off / 无状态 时禁用；有差异且可操作时启用 */
+    setDisabled('applyBtn', applying || anyBusy() || testRunning || !lastData || wallBusy || wallOff ||
+      manualNeeded || !wallDirty());
     setDisabled('intervalSlider', testRunning || busy);
     setDisabled('intervalInput', testRunning || busy);
     setDisabled('autoGovSwitch', testRunning || busy || !lastData);
@@ -2119,7 +4536,7 @@
     setDisabled('copyTest', testRunning || !lastTest);
     setDisabled('refreshDiag', !!diagBusy || testRunning);
     var db = $('diagBox');
-    setDisabled('copyDiag', !!diagBusy || !db || !db.value || db.value === '生成中…' || db.value === '展开后生成…');
+    setDisabled('copyDiag', !!diagBusy || !db || !db.value || db.value === T('diagGenerating') || db.value === T('diagPlaceholder'));
     setDisabled('updateCheckBtn', updateBusy);
     setDisabled('updateDownloadBtn', updateBusy || updateDownloaded || !updateState ||
       Number(updateState.available) !== 1 || updateState.status !== 'available');
@@ -2189,11 +4606,7 @@
       }
     }
     var wpn = $('wallPidNote');
-    if (wpn) {
-      wpn.textContent = legacy
-        ? '当前为旧版线性算法：目标温度与 PID 增益不生效，高级设置已禁用；切回 PID 后可调整。'
-        : 'PID 控制目标与增益在下方“高级设置”中调整。';
-    }
+    if (wpn) wpn.textContent = legacy ? T('wallPidLegacy') : T('wallPidPid');
   }
   function cpuLabel(cpus){
     var parts = String(cpus || '').replace(/[^0-9 ]/g, ' ').split(/\s+/);
@@ -2225,20 +4638,28 @@
     while (box.firstChild) box.removeChild(box.firstChild);
     clusters = clusters || [];
     if (!clusters.length) {
-      box.appendChild(freqCell('CPU 集群', '--', '未发现 cpufreq policy'));
+      box.appendChild(freqCell(T('clusterLabel'), '--', T('noCluster')));
       return;
     }
     for (var i = 0; i < clusters.length; i++) {
       var c = clusters[i] || {};
-      var line = '上限 ' + fmtFreq(c.max);
-      if (Number(c.ceil) !== Number(c.max)) line += ' · 请求 ' + fmtFreq(c.ceil);
+      var line = T('clusterUpper', {v: fmtFreq(c.max)});
+      if (Number(c.ceil) !== Number(c.max)) line += ' · ' + T('clusterReq', {v: fmtFreq(c.ceil)});
       box.appendChild(freqCell(cpuLabel(c.cpus), fmtFreq(c.cur), line));
     }
   }
 
   function render(d){
     if (!d || typeof d !== 'object') return;
+    /* 先记录最新数据，避免语言切换重绘时用旧的 lastData 覆盖语言 */
     lastData = d;
+    /* 系统语言优先取 ctl status.locale；缺失时用启动时 navigator 检测结果 */
+    if (I18N && d.locale !== undefined && d.locale !== null && String(d.locale) !== '') {
+      if (I18N.setLang(String(d.locale))) {
+        applyStatic();
+        if (lastLangUi) lastLangUi();
+      }
+    }
     algo = (d.algo === 'legacy') ? 'legacy' : 'pid';
     var dw = Number(d.wall);
     if (!isFinite(dw) || dw <= 0) dw = 95;
@@ -2283,6 +4704,11 @@
     var temp = Number(d.cpu_temp) || 0;
     var ct = $('cpuTemp');
     if (ct) ct.textContent = sensor ? String(temp) : '--';
+    var cl = $('cpuLabel');
+    if (cl) {
+      var sk = skLabel(d.sensor_kind);
+      cl.textContent = sk ? T('cpuLabelSensor', {label: T('cpuLabel'), kind: sk}) : T('cpuLabel');
+    }
 
     var badge = $('stateBadge');
     if (badge) {
@@ -2291,8 +4717,8 @@
       var bcls = 'badge ' + (stateMap[bstate] ? bstate : 'unknown');
       if (manualNeeded) bcls = 'badge unknown';
       badge.className = bcls;
-      badge.textContent = manualNeeded ? '待手动启用' : (wallOff ? '已关闭' : (sensor ? stateLabel(d.state) : '无数据'));
-      badge.title = manualNeeded ? '已查看诊断后，点击手动启用本模块温控墙' : (wallOff ? '点击重新打开本模块温控墙' : '点击关闭本模块温控墙');
+      badge.textContent = manualNeeded ? T('stateManual') : (wallOff ? T('stateOff') : (sensor ? stateLabel(d.state) : T('stateUnknown')));
+      badge.title = manualNeeded ? T('badgeTitleManual') : (wallOff ? T('badgeTitleReopen') : T('badgeTitleClose'));
       badge.setAttribute('aria-label', badge.title);
     }
 
@@ -2302,36 +4728,39 @@
       if (manualNeeded) {
         var pf = d.preflight || {};
         var details = [];
-        if (pf.profile) details.push('设备档案：' + pf.profile);
-        if (pf.unexpected_zones) details.push('未预料的温区：' + pf.unexpected_zones);
-        if (pf.unexpected_cooling) details.push('未预料的温控组件：' + pf.unexpected_cooling);
-        if (pf.unexpected_limiters) details.push('未预料的限频逻辑：' + pf.unexpected_limiters);
-        if (pf.warnings) details.push('预检提示：' + pf.warnings);
-        if (pf.detail) details.push('预检详情：' + pf.detail);
+        if (pf.profile) details.push(T('manualDetailsProfile', {p: pf.profile}));
+        if (pf.unexpected_zones) details.push(T('manualDetailsZones', {v: pf.unexpected_zones}));
+        if (pf.unexpected_cooling) details.push(T('manualDetailsCooling', {v: pf.unexpected_cooling}));
+        if (pf.unexpected_limiters) details.push(T('manualDetailsLimiters', {v: pf.unexpected_limiters}));
+        if (pf.warnings) details.push(T('manualDetailsWarnings', {v: pf.warnings}));
+        if (pf.detail) details.push(T('manualDetailsDetail', {v: pf.detail}));
         var mdt = $('manualDetailsText');
-        if (mdt) mdt.textContent = details.length ? details.join('\n') : '（开机预检没有记录到更具体的未预料项）';
+        if (mdt) mdt.textContent = details.length ? details.join('\n') : T('manualNoDetails');
         var mnt = $('manualNoteText');
-        if (mnt) mnt.textContent = '开机只读预检发现未预料的温控逻辑或外部频率限制：为安全起见，本模块尚未启用温度墙。请先展开并复制“诊断数据（复制给开发者）”，确认后再手动启用。';
+        if (mnt) mnt.textContent = T('manualText');
         var mnr = $('manualNoteReason');
-        if (mnr) mnr.textContent = '预检原因：' + preflightReason +
-          (d.preflight && d.preflight.detail ? ' · ' + String(d.preflight.detail) : '') +
-          (startupLoop ? ' · 检测到守护启动循环保护' : '') +
-          (Number(d.external_thermal) === 1 ? ' · 发现外部温控进程' : '') +
-          (Number(d.cpu_limit_detected) === 1 ? ' · 检测到已有系统限频' : '');
+        if (mnr) {
+          var flags = [];
+          if (startupLoop) flags.push(T('flagLoop'));
+          if (Number(d.external_thermal) === 1) flags.push(T('flagExternal'));
+          if (Number(d.cpu_limit_detected) === 1) flags.push(T('flagCpuLimit'));
+          var rr = pfLabel(preflightReason);
+          mnr.textContent = T('manualReason', {r: rr}) + (flags.length ? ' · ' + flags.join(' · ') : '');
+        }
       }
     }
 
     var msg = '';
     if (manualNeeded) {
-      msg = '预检发现未预料的温控逻辑，温控墙不会在开机时自动启用。请先复制诊断信息并在确认后手动启用。';
+      msg = T('warnManual');
     } else if (wallOff) {
-      msg = '本模块温控墙已关闭：不再按温度限制 CPU 频率。系统自身 105℃ 温控仍会生效；点击顶部“已关闭”可重新打开。';
+      msg = T('warnWallOff');
     } else if (!sensor) {
-      msg = '读取不到 CPU 温度：请检查热区或重启后再试（本模块不会在无读数时限频）。';
+      msg = T('warnNoSensor');
     } else if (!d.daemon) {
-      msg = '守护进程未运行：请确认模块已启用并重启；当前仅系统默认温控生效。';
+      msg = T('warnDaemon');
     } else if (!d.watchdog) {
-      msg = '看门狗未运行：守护异常退出后不会自动重启，建议重启。';
+      msg = T('warnWatchdog');
     }
     var warn = $('warnBar');
     if (warn) {
@@ -2344,14 +4773,10 @@
     if (govWarn) govWarn.classList.toggle('show', govLocked);
     if (govLocked) {
       var gl = (d.preflight && d.preflight.unexpected_limiters) ? String(d.preflight.unexpected_limiters) : '';
-      var gh = (gl.indexOf('uperf') >= 0) ?
-        '检测到 uperf 模块目录已启用（不等于 uperf 正在运行，也不代表它正在使用 powersave 模式）：请检查 uperf/Scene 的当前模式，或切换/停用它。' :
-        '请检查其他性能模块或系统省电模式。';
-      if (autoGovOn) gh = '自动修复已开启：守护会在检测到 powersave 时尝试恢复，最多 3 次。' + gh;
+      var gh = (gl.indexOf('uperf') >= 0) ? T('govUperf') : T('govOther');
+      if (autoGovOn) gh = T('govAuto') + ' ' + gh;
       var gwt = $('governorWarnText');
-      if (gwt) gwt.textContent = '检测到 CPU governor 为 ' + (d.governor || 'powersave') +
-        '，CPU 被锁在最低频。这通常来自其他性能模块的 powersave 模式或系统省电模式，' +
-        '不是本模块的温度墙。' + gh;
+      if (gwt) gwt.textContent = T('govWarn', {g: (d.governor || 'powersave')}) + ' ' + gh;
     }
 
     var clusters = Array.isArray(d.clusters) ? d.clusters : [];
@@ -2361,36 +4786,34 @@
       if (Number(clusters[mi].abs_max) > 0) maxList.push(fmtFreq(clusters[mi].abs_max));
     }
     var bd = $('boostDesc');
-    if (bd) bd.textContent = '常规各集群上限为硬件最高 90%' +
-      (maxList.length ? '（硬件最高 ' + maxList.join(' / ') + '）' : '') +
-      '；开启高性能模式提高到 100%，温度墙继续生效';
+    if (bd) bd.textContent = maxList.length ? T('boostDescMax', {max: maxList.join(' / ')}) : T('boostDesc');
 
     var sysNote = '';
     if (manualNeeded) {
-      sysNote = '安全模式：本模块未写入频率；' +
-        (Number(d.external_thermal) === 1 ? '检测到外部温控进程；' : '') +
-        (Number(d.cpu_limit_detected) === 1 ? '检测到已有系统限频；' : '') +
-        '请先复制诊断信息并确认。';
+      var mflags = [];
+      if (Number(d.external_thermal) === 1) mflags.push(T('flagExternal'));
+      if (Number(d.cpu_limit_detected) === 1) mflags.push(T('flagCpuLimit'));
+      sysNote = T('sysManual') + (mflags.length ? ' ' + mflags.join(' · ') + '.' : '');
     } else if (wallOff) {
-      sysNote = '本模块已停止调节；系统 cooling / msm_performance 及安全墙仍会独立生效。';
+      sysNote = (userDisabled ? T('sysWallOffUser') : T('sysWallOffSafety'));
     } else if (Number(d.test_boost) === 1) {
-      sysNote = '烤机测试自动提速中；测试结束自动恢复。若系统锁频且非 governor 锁死，测试墙可能临时降到 70℃。';
+      sysNote = T('sysTestBoost');
     } else if (boostOn) {
-      sysNote = '高性能模式：请求上限提高到硬件最高 100%；温度墙仍会降频；系统 cooling / msm_performance 仍会独立限频。';
+      sysNote = T('sysBoost');
     } else if (sensor && Number(d.cool) === 1) {
-      sysNote = '系统 cpufreq cooling 正在限频，本模块会遵守更低上限，不会把它抬回去。';
+      sysNote = T('sysCool');
     } else if (sensor && d.state === 'released') {
       var clipped = false;
       for (var ci = 0; ci < clusters.length; ci++) {
         if (Number(clusters[ci].max) < Number(clusters[ci].ceil)) clipped = true;
       }
-      if (clipped) sysNote = '有效 max 低于本模块请求：系统 cooling / msm_performance 等独立限制正在生效，本模块不会覆盖。';
+      if (clipped) sysNote = T('sysClipped');
     }
     if (govLocked) {
-      sysNote = 'CPU governor 被外部锁定为 ' + (d.governor || 'powersave') + '；' + (sysNote || '');
+      sysNote = T('sysGovPrefix', {g: (d.governor || 'powersave')}) + (sysNote || '');
     }
     if (preflightReason === 'ok_fallback') {
-      sysNote = '预检使用了最小回退（完整预检失败，详情见诊断里的 preflight.stderr）；' + (sysNote || '');
+      sysNote = T('sysFallback') + (sysNote || '');
     }
     var sn = $('sysNote');
     if (sn) sn.textContent = sysNote;
@@ -2410,14 +4833,19 @@
       syncPidUi();
       savePidUi();
     }
-    if (!interactingNow()) updateSliderUi(d.wall, d.release);
+    /* 5 秒刷新不得把待应用值覆盖回已应用值：有 pendingWall 时继续显示 pendingWall */
+    if (pendingWall !== null && !wallDirty()) pendingWall = null;
+    if (!interactingNow()) {
+      if (pendingWall !== null) updateSliderUi(pendingWall, Math.max(40, pendingWall - 10));
+      else updateSliderUi(d.wall, d.release);
+    }
 
     var dev = d.device || {};
     var bits = [];
     if (dev.model && dev.model !== 'unknown') bits.push(String(dev.model));
     if (dev.soc && dev.soc !== 'unknown') bits.push(String(dev.soc));
     var sub = $('subtitle');
-    if (sub) sub.textContent = bits.length ? bits.join(' · ') : '欧加真 · userspace 温控';
+    if (sub) sub.textContent = bits.length ? bits.join(' · ') : T('subtitleDefault');
 
     var vt = $('versionTag');
     if (vt) {
@@ -2435,11 +4863,14 @@
     }
 
     var fn = $('footNote');
-    if (fn) fn.textContent = '更新于 ' + new Date().toLocaleTimeString() +
-      ' · 守护 ' + (d.daemon ? '运行中' : '未运行') +
-      ' · 看门狗 ' + (d.watchdog ? '运行中' : '未运行');
+    if (fn) fn.textContent = T('footUpdated', {
+      t: new Date().toLocaleTimeString(),
+      d: (d.daemon ? T('running') : T('notRunning')),
+      w: (d.watchdog ? T('running') : T('notRunning'))
+    });
+    if (d.version && d.version !== 'unknown') updateVerText = String(d.version).replace(/^v/, '');
     var uv = $('updateVer');
-    if (uv && d.version && d.version !== 'unknown') uv.textContent = '当前版本 v' + String(d.version).replace(/^v/, '');
+    if (uv) uv.textContent = updateVerText ? T('currentVer', {v: updateVerText}) : T('updateCheckSub');
     updateTestUi();
     drawTestChart();
     refreshButtonStates();
@@ -2457,7 +4888,7 @@
       fails = 0;
       clearError();
       try { render(d); }
-      catch(e) { refreshFail(); showError('页面渲染异常：' + errText(e)); }
+      catch(e) { refreshFail(); showError(T('renderError', {d: errText(e)})); }
     }, function(err){
       if (seq < refreshApplied) return;
       refreshApplied = seq;
@@ -2467,7 +4898,7 @@
   function refreshFail(){
     fails++;
     refreshButtonStates();
-    if (fails >= 3) showError('读取状态失败：请确认模块已启用并有 root 权限；可展开“诊断数据”查看日志。');
+    if (fails >= 3) showError(T('refreshFail'));
   }
   function refreshTick(){
     if (document.hidden) return;
@@ -2495,27 +4926,43 @@
     el.addEventListener('blur', end);
   }
 
+  /* 温度墙：拖动/松开只更新待应用值；不得自动调用 ctl('set ...')；只有 applyBtn 提交 */
+  function setPendingWall(v){
+    v = Math.round(Number(v));
+    if (!isFinite(v)) return;
+    if (v < wallMin) v = wallMin;
+    if (v > wallMax) v = wallMax;
+    pendingWall = (v === Math.round(appliedWallNow())) ? null : v;
+    updatePendingUi();
+    refreshButtonStates();
+    drawTestChart();
+  }
   if (slider) {
-    bindRangeDrag(slider, function(){ drag.wall = true; }, function(){ drag.wall = false; refreshButtonStates(); });
+    bindRangeDrag(slider, function(){ drag.wall = true; }, function(){
+      drag.wall = false;
+      setPendingWall(slider.value);
+      refreshButtonStates();
+    });
     slider.addEventListener('input', function(){
       drag.wall = true;
-      updateSliderUi(slider.value);
+      setPendingWall(slider.value);
+      updateSliderUi(pendingWall !== null ? pendingWall : Number(slider.value));
       refreshButtonStates();
       drawTestChart();
     });
     slider.addEventListener('change', function(){
       drag.wall = false;
+      setPendingWall(slider.value);
+      updateSliderUi(pendingWall !== null ? pendingWall : Number(slider.value));
       refreshButtonStates();
-      if (!testRunning && !anyBusy()) applyWall(Number(slider.value));
+      drawTestChart();
     });
   }
   var applyBtn = $('applyBtn');
   if (applyBtn) applyBtn.addEventListener('click', function(){
-    if (lastAppliedWall !== null && Math.round(Number(slider.value)) === Math.round(Number(lastAppliedWall))) {
-      toast('温度墙未改变');
-      return;
-    }
-    applyWall(Number(slider.value));
+    if (!wallDirty()) { toast(T('wallUnchanged')); refreshButtonStates(); return; }
+    if (testRunning || anyBusy() || wallOff || manualNeeded || !lastData) { refreshButtonStates(); return; }
+    applyWall(pendingWall);
   });
 
   if (intervalSlider) {
@@ -2571,7 +5018,7 @@
       drag.pid = true;
       setter(clampNum(el.value, range[0], range[1], range[0]));
       if (key === 'target') {
-        var w = configWallNow();
+        var w = effectiveWall();
         var lo = Math.max(40, w - 10), hi = w - 1;
         if (lo > hi) lo = hi;
         targetC = clampNum(el.value, lo, hi, targetC);
@@ -2604,7 +5051,7 @@
   if (pdSum) pdSum.addEventListener('click', function(e){
     if (algo !== 'pid') {
       e.preventDefault();
-      toast('旧版线性算法下，PID 高级设置不可用；切换到 PID 后再调整');
+      toast(T('pidUnavailable'));
     }
   });
 
@@ -2612,14 +5059,14 @@
   if (boostSwitch) boostSwitch.addEventListener('change', function(){
     if (testRunning || wallOff || manualNeeded || boostBusy) {
       if (boostSwitch) boostSwitch.checked = boostOn;
-      toast(wallOff ? '温控墙已关闭：请先打开温控墙再开启高性能模式' :
-            (testRunning ? '烤机进行中，结束后再修改高性能模式' :
-             (manualNeeded ? '安全模式下暂不能开启高性能模式' : '正在处理中，请稍候')));
+      toast(wallOff ? T('boostNeedWall') :
+            (testRunning ? T('boostHintTest') :
+             (manualNeeded ? T('boostHintManual') : T('busyWait'))));
       return;
     }
     if (!lastData || !lastData.daemon || Number(lastData.sensor) === 0) {
       if (boostSwitch) boostSwitch.checked = boostOn;
-      toast('守护进程或温度读数不可用，暂不能修改高性能模式');
+      toast(T('boostHintBackend'));
       return;
     }
     applyBoost(!!boostSwitch.checked);
@@ -2628,7 +5075,7 @@
   if (autoGovSwitch) autoGovSwitch.addEventListener('change', function(){
     if (testRunning || autoGovBusy) {
       autoGovSwitch.checked = autoGovOn;
-      if (testRunning) toast('烤机进行中，结束后再修改自动修复设置');
+      if (testRunning) toast(T('boostHintTest'));
       return;
     }
     applyAutoGov(!!autoGovSwitch.checked);
@@ -2639,16 +5086,16 @@
     if (wallBusy || testRunning || !lastData) return;
     var turnOn = wallOff;
     if (!turnOn && manualNeeded) {
-      if (!window.confirm('当前设备被预检判定为存在未知或外部温控逻辑，尚未启用温度墙。已查看诊断并确认手动启用？')) return;
+      if (!window.confirm(T('confirmManualOn'))) return;
     } else if (!turnOn) {
-      if (!window.confirm('关闭本模块的温控墙？关闭后本模块不再按温度限制 CPU 频率，系统自身 105℃ 温控仍会生效。\n\n关闭温控墙会同时退出高性能模式；重新打开后需手动再开启。')) return;
+      if (!window.confirm(T('confirmWallOff'))) return;
     }
     applyWallSwitch(turnOn);
   });
   var manualEnableBtn = $('manualEnableBtn');
   if (manualEnableBtn) manualEnableBtn.addEventListener('click', function(){
     if (wallBusy || testRunning || !lastData) return;
-    if (!window.confirm('已确认诊断并把单条诊断信息发给开发者？确认后将手动启用温控墙。')) return;
+    if (!window.confirm(T('confirmManualEnable'))) return;
     applyWallSwitch(true);
   });
   var repairGovBtn = $('repairGovBtn');
@@ -2660,16 +5107,16 @@
       govBusy = false;
       var r = parseJson(out);
       if (r && r.ok) {
-        toast('已恢复 ' + r.changed + ' 个集群的 governor：' + (r.governor || 'normal'));
+        toast(T('govRestored', {n: r.changed, g: (r.governor || 'normal')}));
         refreshButtonStates();
         setTimeout(refresh, 300);
       } else {
-        toast('governor 修复失败；请检查 uperf/Scene 的 powersave 模式或系统省电模式');
+        toast(T('govRepairFailed'));
         refresh();
       }
     }, function(err){
       govBusy = false;
-      toast('修复失败: ' + errText(err));
+      toast(T('setFailedDetail', {d: errText(err)}));
       refresh();
     });
   });
@@ -2686,12 +5133,12 @@
   var testBtn = $('testBtn');
   if (testBtn) testBtn.addEventListener('click', function(){
     if (testRunning || testBusy) return;
-    if (wallOff || manualNeeded) { toast('请先确认诊断并手动启用温控墙'); return; }
+    if (wallOff || manualNeeded) { toast(T('testHintManual')); return; }
     if (!lastData || !lastData.daemon || Number(lastData.sensor) === 0) {
-      toast('守护或温度传感器不可用，无法测试');
+      toast(T('boostHintBackend'));
       return;
     }
-    if (!window.confirm('烤机会让 CPU 短时满载并明显发热，约 15 秒，可随时停止。继续？')) return;
+    if (!window.confirm(T('confirmTest'))) return;
     testBusy = true;
     testPollFails = 0;
     refreshButtonStates();
@@ -2707,7 +5154,7 @@
         var live = $('testLive');
         if (live) live.classList.add('show');
         var e;
-        e = $('testPhase'); if (e) e.textContent = '准备中';
+        e = $('testPhase'); if (e) e.textContent = T('phaseStarting');
         e = $('testTemp'); if (e) e.textContent = '--';
         e = $('testMeta'); if (e) e.textContent = '';
         e = $('testElapsed'); if (e) e.textContent = '';
@@ -2717,16 +5164,16 @@
         startTestPoll();
       } else {
         var err = r && r.err;
-        toast(err === 'daemon_down' ? '守护进程未运行，无法测试' :
-              err === 'wall_off' ? '请先点顶部状态打开温控墙' :
-              err === 'already_running' ? '已有测试在进行' :
-              err === 'no_test_script' ? '缺少测试脚本，请重装模块' :
-              ('启动失败: ' + (err || '未知错误')));
+        toast(err === 'daemon_down' ? T('errDaemonDown') :
+              err === 'wall_off' ? T('errWallOffTest') :
+              err === 'already_running' ? T('errAlreadyRunning') :
+              err === 'no_test_script' ? T('errNoTestScript') :
+              T('errStartFail', {d: (err ? errInfo({err: err}) : T('errCmd'))}));
         refreshTestStatus();
       }
     }, function(err){
       testBusy = false;
-      toast('启动失败: ' + errText(err));
+      toast(T('errStartFail', {d: errText(err)}));
       refreshTestStatus();
     });
   });
@@ -2744,15 +5191,15 @@
     }, function(err){
       testStopBusy = false;
       updateTestUi();
-      toast('停止失败: ' + errText(err));
+      toast(T('stopFailed', {d: errText(err)}));
     });
   });
   var copyTestBtn = $('copyTest');
   if (copyTestBtn) copyTestBtn.addEventListener('click', function(){
-    if (testRunning) { toast('测试进行中，结束后再复制结果'); return; }
-    if (!lastTest) { toast('暂无测试结果'); return; }
+    if (testRunning) { toast(T('noCopyRunning')); return; }
+    if (!lastTest) { toast(T('noTestResult')); return; }
     copyText('### test ###\n' + JSON.stringify(lastTest, null, 2),
-             '已复制测试报告', '复制失败，请展开诊断数据手动复制');
+             T('testCopied'), T('testCopyFail'));
   });
 
   var zonesDetails = $('zonesDetails');
@@ -2769,7 +5216,7 @@
     diagBusy = true;
     var seq = ++diagSeq;
     var box = $('diagBox');
-    if (box) box.value = '生成中…';
+    if (box) box.value = T('diagGenerating');
     refreshButtonStates();
     ctl('diagnostics', 30000).then(function(res){
       if (seq !== diagSeq) return;
@@ -2781,7 +5228,7 @@
       if (seq !== diagSeq) return;
       diagBusy = false;
       var b = $('diagBox');
-      if (b) b.value = '单条诊断生成失败：' + errText(err) + '\n请确认模块已启用，并检查 root 权限。';
+      if (b) b.value = T('diagFail', {d: errText(err)});
       refreshButtonStates();
     });
   }
@@ -2793,7 +5240,7 @@
   var copyDiagBtn = $('copyDiag');
   if (copyDiagBtn) copyDiagBtn.addEventListener('click', function(){
     var b = $('diagBox');
-    copyText(b ? b.value : '', '已复制诊断数据', '复制失败，请长按文本框手动复制');
+    copyText(b ? b.value : '', T('diagCopied'), T('diagCopyFail'));
   });
 
   /* ============ 更新 ============ */
@@ -2807,27 +5254,46 @@
     el.className = cls;
     el.textContent = msg;
   }
+  var lastUpdateView = null;   /* 最近一次更新卡片的生成函数；语言切换时重新生成文案 */
+  var updateVerText = '';
+  function downloadErrText(code){
+    var e = (code === null || code === undefined) ? '' : String(code);
+    if (!e) return '';
+    var k = 'dl_' + e;
+    return (I18N && I18N.has(k)) ? T(k) : e;
+  }
+  function updateLineFor(st){
+    st = st || {};
+    var status = String(st.status || '');
+    var cur = String(st.current || '').replace(/^v/, '');
+    var latest = String(st.latest || '').replace(/^v/, '');
+    var err = (st.err === undefined || st.err === null) ? '' : String(st.err);
+    if (status === 'available') {
+      var a = (latest ? T('updateAvailable', {latest: latest, cur: cur}) : T('currentVer', {v: cur}));
+      if (Number(st.available) !== 1) a = T('updateNoAsset', {latest: latest});
+      return {msg: a, cls: 'available'};
+    }
+    if (status === 'current') {
+      /* ctl 用同一 status 表示“已是最新”或“当前版本较新”；按 latest 比较本地化 */
+      if (latest && latest !== cur) return {msg: T('updateNewer', {cur: cur}), cls: ''};
+      return {msg: T('updateCurrent', {cur: cur}), cls: ''};
+    }
+    if (status === 'not_checked') return {msg: T('notChecked'), cls: ''};
+    if (status.indexOf('fail') >= 0 || st.ok === false) {
+      var code = err || status;
+      var d = code ? downloadErrText(code) : '';
+      /* 纯 check_failed 无细节时用通用短句，避免“检查失败: 检查失败”式重复 */
+      if (!d || (code === status && !err)) return {msg: T('updateCheckFail'), cls: 'failed'};
+      return {msg: T('updateCheckFailDetail', {d: d}), cls: 'failed'};
+    }
+    return {msg: (cur ? T('currentVer', {v: cur}) : T('notChecked')), cls: ''};
+  }
   function renderUpdate(st){
     updateState = st || null;
     updateDownloaded = false;
-    var status = st ? String(st.status || '') : '';
-    var msg = st ? String(st.msg || '') : '';
-    var cur = st ? String(st.current || '').replace(/^v/, '') : '';
-    var extra = '';
-    if (status === 'available') {
-      extra = 'available';
-      if (!msg) msg = '发现新版本 v' + String(st.latest || '').replace(/^v/, '') + '（当前 v' + cur + '）';
-    } else if (status === 'current') {
-      if (!msg) msg = '已是最新版本' + (cur ? '（当前 v' + cur + '）' : '');
-    } else if (status === 'not_checked') {
-      if (!msg) msg = '尚未检查更新';
-    } else if (status.indexOf('fail') >= 0 || (st && st.ok === false)) {
-      extra = 'failed';
-      if (!msg) msg = '检查更新失败，请检查网络后重试';
-    } else if (!msg) {
-      msg = cur ? ('当前版本 v' + cur) : '尚未检查更新';
-    }
-    setUpdateLine(msg, extra);
+    lastUpdateView = function(){ return updateLineFor(st); };
+    var lv0 = lastUpdateView();
+    setUpdateLine(lv0.msg, lv0.cls);
     refreshButtonStates();
   }
   /* 只读取 ctl 的本地缓存（update-status），不联网 */
@@ -2838,7 +5304,12 @@
       if (seq !== updateStatusSeq || updateBusy) return;
       var st = parseJson(out);
       if (!st) {
-        if (!updateState) { updateState = null; setUpdateLine('读取更新状态失败：返回内容无法解析', 'failed'); refreshButtonStates(); }
+        if (!updateState) {
+          updateState = null;
+          lastUpdateView = function(){ return {msg: T('updateReadFailDetail', {d: T('updateParseFail')}), cls: 'failed'}; };
+          setUpdateLine(lastUpdateView().msg, 'failed');
+          refreshButtonStates();
+        }
         return;
       }
       renderUpdate(st);
@@ -2846,7 +5317,8 @@
       if (seq !== updateStatusSeq || updateBusy) return;
       if (!updateState) {
         updateState = null;
-        setUpdateLine('读取更新状态失败：' + errText(err), 'failed');
+        lastUpdateView = function(){ return {msg: T('updateReadFailDetail', {d: errText(err)}), cls: 'failed'}; };
+        setUpdateLine(lastUpdateView().msg, 'failed');
         refreshButtonStates();
       }
     });
@@ -2858,7 +5330,7 @@
     updateStatusSeq++;
     updateBusy = true;
     refreshButtonStates();
-    setUpdateLine('正在检查 GitHub Release…');
+    setUpdateLine(T('updateChecking'), '');
     ctl('update-check', 25000).then(function(out){
       if (seq !== updateActionSeq) return;
       updateBusy = false;
@@ -2866,14 +5338,16 @@
       if (st) renderUpdate(st);
       else {
         updateState = {ok:false, status:'check_failed', available:0};
-        setUpdateLine('检查更新失败：返回内容无法解析', 'failed');
+        lastUpdateView = function(){ return {msg: T('updateCheckFailDetail', {d: T('updateParseFail')}), cls: 'failed'}; };
+        setUpdateLine(lastUpdateView().msg, 'failed');
         refreshButtonStates();
       }
     }, function(err){
       if (seq !== updateActionSeq) return;
       updateBusy = false;
       updateState = {ok:false, status:'check_failed', available:0};
-      setUpdateLine('检查更新失败：' + errText(err), 'failed');
+      lastUpdateView = function(){ return {msg: T('updateCheckFailDetail', {d: errText(err)}), cls: 'failed'}; };
+      setUpdateLine(lastUpdateView().msg, 'failed');
       refreshButtonStates();
     });
   });
@@ -2886,22 +5360,29 @@
     updateStatusSeq++;
     updateBusy = true;
     refreshButtonStates();
-    setUpdateLine('正在下载更新包…');
+    setUpdateLine(T('updateDownloading'), '');
     ctl('update-download', 130000).then(function(out){
       if (seq !== updateActionSeq) return;
       updateBusy = false;
       var r = parseJson(out);
       if (r && r.ok) {
         updateDownloaded = true;
-        setUpdateLine(r.msg ? String(r.msg) : ('下载完成：' + String(r.path || r.name || '')), 'available');
-        toast('更新包已下载，请到模块页安装');
+        var saved = String(r.path || r.name || '');
+        lastUpdateView = function(){ return {msg: (saved ? T('downloaded', {p: saved}) : T('updateNote')), cls: 'available'}; };
+        setUpdateLine(lastUpdateView().msg, 'available');
+        toast(T('downloadedToast'));
         refreshButtonStates();
-        // 允许稍后重复下载（ct l 仍保留 update.info）；但短时间内防止重复点击。
+        // 允许稍后重复下载（ctl 仍保留 update.info）；但短时间内防止重复点击。
         setTimeout(function(){ updateDownloaded = false; refreshButtonStates(); }, 2000);
       } else {
-        var m = (r && (r.msg || r.err)) ? String(r.msg || r.err) : '下载失败，请检查网络后重试';
+        var e = (r && r.err) ? String(r.err) : '';
+        var m = (e ? T('updateDownloadFailDetail', {d: errInfo(r)}) : T('updateDownloadFail'));
+        lastUpdateView = function(){
+          var ee = (r && r.err) ? String(r.err) : '';
+          var mm = (ee ? T('updateDownloadFailDetail', {d: errInfo(r)}) : T('updateDownloadFail'));
+          return {msg: mm, cls: 'failed'};
+        };
         setUpdateLine(m, 'failed');
-        var e = r && r.err ? String(r.err) : '';
         if (e === 'no_update' || e === 'version_changed' || e === 'not_checked' || e === 'not_current') {
           // 缓存/更新信息已过期：在本地把“可下载”状态清掉，按钮禁用；
           // 需要重新点“检查更新”刷新缓存（不在失败提示后自动联网）。
@@ -2912,7 +5393,8 @@
     }, function(err){
       if (seq !== updateActionSeq) return;
       updateBusy = false;
-      setUpdateLine('下载超时或失败：' + errText(err), 'failed');
+      lastUpdateView = function(){ return {msg: T('updateDownloadFailDetail', {d: errText(err)}), cls: 'failed'}; };
+      setUpdateLine(lastUpdateView().msg, 'failed');
       refreshButtonStates();
     });
   });
@@ -2921,6 +5403,34 @@
   try {
     if (window.ksu.enableEdgeToEdge) window.ksu.enableEdgeToEdge(true);
   } catch(e) {}
+
+  /* 语言变化后重绘所有由脚本写入的文案（不改数据、不发请求） */
+  function rerenderAll(){
+    applyStatic();
+    renderAlgo();
+    updateIntervalUi(intervalMs, !intervalFocused && !drag.interval);
+    updateSliderUi(effectiveWall(), (pendingWall !== null ? Math.max(40, pendingWall - 10) : (lastData ? lastData.release : 85)));
+    if (lastData) {
+      var d0 = lastData;
+      /* 用最近一次 status 重新渲染；locale 已切换，不再触发二次切换 */
+      render(d0);
+    }
+    if (lastTest) renderTestResult(lastTest);
+    else if (lastLiveTest) renderTestLive(lastLiveTest);
+    if (lastUpdateView) {
+      var lv1 = (typeof lastUpdateView === 'function') ? lastUpdateView() : lastUpdateView;
+      setUpdateLine(lv1.msg, lv1.cls);
+    }
+    var uv0 = $('updateVer');
+    if (uv0) uv0.textContent = updateVerText ? T('currentVer', {v: updateVerText}) : T('updateCheckSub');
+    var sb = $('stateBadge');
+    if (sb && !lastData) { sb.textContent = T('loading'); sb.title = T('badgeToggleOff'); sb.setAttribute('aria-label', T('badgeToggleOff')); }
+    var tp = $('testPhase');
+    if (tp && !lastTest && !lastLiveTest && !testRunning) tp.textContent = '';
+    drawTestChart();
+    refreshButtonStates();
+  }
+  var lastLangUi = rerenderAll;
 
   updateSliderUi(95);
   updateIntervalUi(1000);

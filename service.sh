@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# userspace thermal wall service v0.7.0-alpha — 开机启动看门狗
+# userspace thermal wall service v0.7.1-alpha — 开机启动看门狗
 #
 # 职责：
 # 1. 清理旧版本残留（4.0.0 内核模块/Web 服务、旧进程、旧状态文件）。
