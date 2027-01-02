@@ -1,9 +1,46 @@
 #!/system/bin/sh
 # KernelSU / SukiSU 安装脚本
+SYS=${TW_SYS:-/sys}
+if [ -n "$MODPATH" ] && [ -f "$MODPATH/thermal_lib.sh" ]; then
+  . "$MODPATH/thermal_lib.sh"
+fi
+
+# 安装时检测/清理旧版本进程。只按独立参数精确匹配本模块脚本名或烤机负载
+# 标记，不会误杀命令行里恰好带有这些字符串的 shell/编辑器/测试进程。
+install_candidates() {
+  ps -A -o PID,ARGS 2>/dev/null | \
+    grep -E 'thermal_daemon\.sh|thermal_watchdog\.sh|thermal_test\.sh|thermal_wall_stress' | \
+    awk '{print $1}' 2>/dev/null
+}
+
+install_ours_running() {
+  local _pid _m
+  for _pid in $(install_candidates); do
+    tw_is_uint "$_pid" || continue
+    for _m in thermal_daemon.sh thermal_watchdog.sh thermal_test.sh thermal_wall_stress; do
+      tw_proc_mark "$_pid" "$_m" && return 0
+    done
+  done
+  return 1
+}
+
+install_kill_ours() {
+  local _sig=$1 _pid _m
+  for _pid in $(install_candidates); do
+    tw_is_uint "$_pid" || continue
+    for _m in thermal_daemon.sh thermal_watchdog.sh thermal_test.sh thermal_wall_stress; do
+      if tw_proc_mark "$_pid" "$_m"; then
+        kill -"$_sig" "$_pid" 2>/dev/null
+        break
+      fi
+    done
+  done
+}
+
 ui_print ""
 ui_print "  ╔════════════════════════════════════════╗"
 ui_print "  ║    用户态安卓温控墙 (Userspace_Android_Thermal_Wall)     ║"
-ui_print "  ║   v0.6.4-alpha PID 温控 + KSU WebUI          ║"
+ui_print "  ║   v0.7.0-alpha PID 温控 + KSU WebUI          ║"
 ui_print "  ╚════════════════════════════════════════╝"
 ui_print ""
 ui_print "  - 机制: 用户态读 CPU 结温 + 写各集群 scaling_max_freq"
@@ -44,21 +81,15 @@ if [ -d "$MODPATH" ]; then
      [ -e "$MODPATH/test_wall" ] || [ -e "$MODPATH/test_boost" ]; then
     _repair=1
   fi
-  if ps -A -o ARGS 2>/dev/null | grep -E 'thermal_daemon\.sh|thermal_watchdog\.sh|thermal_test\.sh|thermal_wall_stress' | grep -v grep >/dev/null 2>&1; then
+  if install_ours_running; then
     _repair=1
   fi
   if [ "$_repair" = 1 ]; then
     ui_print "  - 发现旧版残留，正在停止旧进程并释放频率..."
     [ -d "$LIVE" ] && : > "$LIVE/stop" 2>/dev/null
-    pkill -f 'thermal_watchdog\.sh' 2>/dev/null
-    pkill -f 'thermal_daemon\.sh' 2>/dev/null
-    pkill -f 'thermal_test\.sh' 2>/dev/null
-    pkill -f 'thermal_wall_stress' 2>/dev/null
+    install_kill_ours TERM
     sleep 1
-    pkill -9 -f 'thermal_watchdog\.sh' 2>/dev/null
-    pkill -9 -f 'thermal_daemon\.sh' 2>/dev/null
-    pkill -9 -f 'thermal_test\.sh' 2>/dev/null
-    pkill -9 -f 'thermal_wall_stress' 2>/dev/null
+    install_kill_ours KILL
     if grep -q '^thermal_wall ' /proc/modules 2>/dev/null || [ -d /sys/module/thermal_wall ]; then
       command -v rmmod >/dev/null 2>&1 && rmmod thermal_wall 2>/dev/null
       [ -d /sys/module/thermal_wall ] && /system/bin/rmmod thermal_wall 2>/dev/null

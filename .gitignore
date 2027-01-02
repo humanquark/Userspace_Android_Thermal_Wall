@@ -9,6 +9,8 @@ unlock
 algo
 boost
 wall_off
+wall_off_user
+wall_off_reason
 device.info
 zones.list
 zones.kind
@@ -25,6 +27,8 @@ test_boost
 test_wall
 wall_manual
 preflight.json
+preflight-live.json
+preflight.stderr
 startup_loop
 daemon_recent.log
 daemon_exit
@@ -37,7 +41,14 @@ update.zip.part
 update.zip.url
 cool.cache
 trip.cache
+external.cache
+stop
+no_auto_gov
+.daemon.lock
+.watchdog.lock
 *.tmp
+*.tmp.*
+status.json
 # build output
 *.zip
 push-github.sh

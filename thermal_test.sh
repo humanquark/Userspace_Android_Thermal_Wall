@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_test.sh v0.6.4-alpha — 内置固定 15 秒烤机自检（独立测试墙，不调用 PID）
+# thermal_test.sh v0.7.0-alpha — 内置固定 15 秒烤机自检（独立测试墙，不调用 PID）
 #
 # 由 WebUI 的 test-start 在后台启动。
 # 固定满载观察 15 秒，期间持续采样温度/主频/有效上限：
@@ -7,8 +7,11 @@
 #   - 越墙后多久把有效 max 压到最低（控制响应，目标 500ms）
 #   - 温度多久回到墙以下（带载回墙）
 #   - 回墙后频率是否从最低上限释放出来
+#   - 停载后温度多久回到墙下（recover_after_stop_ms，最多约 3 秒、200ms 采样）
 # 结果写入 test.json；运行中状态写入 test.status。
 # 中途停止（TERM/INT）也会保留已经采到的数据并写出结果。
+# 守护进程在运行中/结束时退出属于阻断失败：daemon=0、verdict=fail（不覆盖中断/取消），
+# 原 reason 保留并追加“守护进程退出”。
 # 这是测试工具，不参与日常温控；日常控制仍是 thermal_daemon.sh。
 
 PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin:$PATH
@@ -25,6 +28,7 @@ SYS=${TW_SYS:-/sys}
 CFG="$DIR/config"
 WALL_OFF_FILE="$DIR/wall_off"
 DAEMON_PID="$DIR/daemon.pid"
+DAEMON_START_PID=""
 TPID="$DIR/test.pid"
 STATUS="$DIR/test.status"
 RESULT="$DIR/test.json"
@@ -32,7 +36,6 @@ LOADPIDS="$DIR/test_load.pid"
 LOG="$DIR/test.log"
 LOAD_MARK="thermal_wall_stress"
 TEST_BOOST_FILE="$DIR/test_boost"
-TEST_MODE_FILE="$DIR/test_boost"
 TEST_WALL_FILE="$DIR/test_wall"
 TEST_MODE="independent"
 
@@ -47,9 +50,14 @@ BOOST_LOW_PCT=90
 MAX_SAMPLES=240
 STATUS_EVERY_MS=500
 TIME_PERIOD_MS=2000000000
+LOG_MAX_BYTES=131072
+RECOVER_STOP_MAX_MS=3000
+RECOVER_STOP_STEP_SLEEP=0.2
+DAEMON_CHECK_EVERY_MS=500
 
 WALL_C=95
 ORIGINAL_WALL_C=95
+BOOST_INTERVAL_MS=1000
 START_C=0
 PEAK_C=0
 PEAK_MC=0
@@ -67,6 +75,7 @@ SAFETY_ABORT=0
 READ_FAIL=0
 ALREADY_MIN=0
 DAEMON_OK=0
+DAEMON_EXITED=0
 CORES=0
 VERDICT=""
 REASON=""
@@ -92,6 +101,7 @@ TRIP_C=0
 LOAD_ON=0
 S_JSON=""
 LAST_SAMPLE_MS=-1
+LAST_DAEMON_CHECK_MS=-1000
 SAMPLE_COUNT=0
 POST_CONTROL_MAX_C=0
 OVER_WALL_AFTER_CONTROL=0
@@ -100,26 +110,19 @@ COMPLETE=1
 INTERRUPTED=0
 PRE_INTERRUPT=0
 
+# 兼容旧调用点（内部值）；外部输入用 tw_parse_uint。
 is_uint() {
-    case "$1" in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    return 0
+    tw_is_uint "$1"
 }
 
 norm_num() {
-    OUT_NUM=$1
-    while :; do
-        _nn=${OUT_NUM#0}
-        [ "$_nn" = "$OUT_NUM" ] && break
-        OUT_NUM=$_nn
-    done
-    [ -z "$OUT_NUM" ] && OUT_NUM=0
+    tw_norm "$1"
 }
 
 uptime_ms() {
     local up sec frac
-    IFS=' ' read -r up _ < /proc/uptime 2>/dev/null
+    up=""
+    IFS=' ' read -r up _ < /proc/uptime 2>/dev/null || :
     case "$up" in
         *.*) sec=${up%.*}; frac=${up#*.} ;;
         *) sec=$up; frac=00 ;;
@@ -130,8 +133,8 @@ uptime_ms() {
         [0-9][0-9]) ;;
         *) frac=00 ;;
     esac
-    norm_num "$sec"; sec=$OUT_NUM
-    norm_num "$frac"; frac=$OUT_NUM
+    tw_norm "$sec"; sec=$OUT_NUM
+    tw_norm "$frac"; frac=$OUT_NUM
     sec=$(( sec % 2000000 ))
     OUT_MS=$(( sec * 1000 + frac * 10 ))
 }
@@ -144,15 +147,26 @@ ms_diff() {
 }
 
 read_cfg() {
-    # 独立测试墙模式：只读取墙值与守护查询间隔，不读取 PID 目标、满频或算法参数。
-    local w=95 ims=1000 k v
+    # 独立测试墙模式：只读取墙值与守护查询间隔（INTERVAL_MS，缺失时由 INTERVAL 推导），
+    # 不读取 PID 目标、满频或算法参数。末行无换行也读入。
+    local w=95 ims="" iv="" k v
     if [ -f "$CFG" ]; then
-        while IFS='=' read -r k v; do
+        while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
-                WALL_C) if is_uint "$v"; then norm_num "$v"; w=$OUT_NUM; fi ;;
-                INTERVAL_MS) if is_uint "$v"; then norm_num "$v"; ims=$OUT_NUM; fi ;;
+                WALL_C) tw_parse_uint "$v" && w=$OUT_NUM ;;
+                INTERVAL_MS) tw_parse_uint "$v" && ims=$OUT_NUM ;;
+                INTERVAL) tw_parse_uint "$v" && iv=$OUT_NUM ;;
             esac
         done < "$CFG"
+    fi
+    if [ -z "$ims" ]; then
+        if [ -n "$iv" ]; then
+            [ "$iv" -lt 1 ] && iv=1
+            [ "$iv" -gt 10 ] && iv=10
+            ims=$(( iv * 1000 ))
+        else
+            ims=1000
+        fi
     fi
     [ "$w" -lt 70 ] && w=70
     [ "$w" -gt 105 ] && w=105
@@ -167,8 +181,19 @@ daemon_alive() {
     local p=""
     [ -f "$DAEMON_PID" ] && IFS= read -r p < "$DAEMON_PID" 2>/dev/null
     is_uint "$p" || return 1
+    [ "$p" -gt 1 ] || return 1
     kill -0 "$p" 2>/dev/null || return 1
     grep -aq -- "thermal_daemon.sh" "/proc/$p/cmdline" 2>/dev/null
+}
+
+# 守护是否仍是测试开始时的那个实例。看门狗可能在几百毫秒内拉起新守护，
+# 只看“当前有守护”会掩盖测试中途的崩溃，因此必须校验 pid 未变化。
+daemon_same() {
+    local p=""
+    [ -n "$DAEMON_START_PID" ] || return 1
+    [ -f "$DAEMON_PID" ] && IFS= read -r p < "$DAEMON_PID" 2>/dev/null
+    [ "$p" = "$DAEMON_START_PID" ] || return 1
+    daemon_alive
 }
 
 scan_zones() {
@@ -182,14 +207,6 @@ read_temp_max() {
     return 0
 }
 
-read_u() {
-    local v=""
-    IFS= read -r v < "$1" 2>/dev/null
-    is_uint "$v" || return 1
-    OUT_U=$v
-    return 0
-}
-
 # 读取所有集群的 scaling_max/min：MAX_JSON 用于 status，
 # ALL_MIN 只有全部集群都读成功且 max<=min 时才为 1。
 read_cluster_snapshot() {
@@ -198,8 +215,8 @@ read_cluster_snapshot() {
     while [ "$i" -lt "$CL_COUNT" ]; do
         eval "node=\$CL_NODE_$i"
         mx=""; mn=""
-        IFS= read -r mx < "$node/scaling_max_freq" 2>/dev/null
-        IFS= read -r mn < "$node/scaling_min_freq" 2>/dev/null
+        IFS= read -r mx < "$node/scaling_max_freq" 2>/dev/null || :
+        IFS= read -r mn < "$node/scaling_min_freq" 2>/dev/null || :
         if ! is_uint "$mx" || ! is_uint "$mn"; then
             ALL_READ=0
             ALL_MIN=0
@@ -208,7 +225,7 @@ read_cluster_snapshot() {
         [ "$mx" -gt "$mn" ] && allmin=0
         mj="${mj:+$mj,}$mx"
         cur=""
-        IFS= read -r cur < "$node/scaling_cur_freq" 2>/dev/null
+        IFS= read -r cur < "$node/scaling_cur_freq" 2>/dev/null || :
         if is_uint "$cur" && [ "$cur" -gt "$maxcur" ]; then maxcur=$cur; fi
         i=$(( i + 1 ))
     done
@@ -227,7 +244,7 @@ boost_effective() {
         eval "node=\$CL_NODE_$i"
         eval "abs=\$CL_MAX_$i"
         mx=""
-        IFS= read -r mx < "$node/scaling_max_freq" 2>/dev/null
+        IFS= read -r mx < "$node/scaling_max_freq" 2>/dev/null || :
         is_uint "$mx" || return 1
         is_uint "$abs" || return 1
         [ "$abs" -gt 0 ] || return 1
@@ -245,7 +262,7 @@ all_powersave() {
     while [ "$i" -lt "$CL_COUNT" ]; do
         eval "node=\$CL_NODE_$i"
         gov=""
-        IFS= read -r gov < "$node/scaling_governor" 2>/dev/null
+        IFS= read -r gov < "$node/scaling_governor" 2>/dev/null || :
         [ "$gov" = "powersave" ] || return 1
         i=$(( i + 1 ))
     done
@@ -260,7 +277,7 @@ snapshot_boost_strings() {
         eval "node=\$CL_NODE_$i"
         eval "abs=\$CL_MAX_$i"
         mx=""
-        IFS= read -r mx < "$node/scaling_max_freq" 2>/dev/null
+        IFS= read -r mx < "$node/scaling_max_freq" 2>/dev/null || :
         is_uint "$mx" || mx=0
         is_uint "$abs" || abs=0
         mj="${mj:+$mj,}$mx"
@@ -284,20 +301,26 @@ append_sample() {
     LAST_SAMPLE_MS=$ELAPSED_MS
 }
 
+# 停止本测试启动的满载负载：仅按 test_load.pid 中的 pid + cmdline 校验后终止
+# （不使用宽 pkill -f，避免误杀其它目录/同名进程）。
 stop_load() {
-    local p
+    local p=""
     LOAD_ON=0
     if [ -f "$LOADPIDS" ]; then
-        while IFS= read -r p; do
-            if is_uint "$p" && kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; fi
+        while IFS= read -r p || [ -n "$p" ]; do
+            case "$p" in ''|*[!0-9]*) continue ;; esac
+            if kill -0 "$p" 2>/dev/null && grep -aq -- "$LOAD_MARK" "/proc/$p/cmdline" 2>/dev/null; then
+                kill "$p" 2>/dev/null
+            fi
         done < "$LOADPIDS"
         sleep 0.2
-        while IFS= read -r p; do
-            if is_uint "$p" && kill -0 "$p" 2>/dev/null; then kill -9 "$p" 2>/dev/null; fi
+        while IFS= read -r p || [ -n "$p" ]; do
+            case "$p" in ''|*[!0-9]*) continue ;; esac
+            if kill -0 "$p" 2>/dev/null && grep -aq -- "$LOAD_MARK" "/proc/$p/cmdline" 2>/dev/null; then
+                kill -9 "$p" 2>/dev/null
+            fi
         done < "$LOADPIDS"
     fi
-    pkill -f "$LOAD_MARK" 2>/dev/null
-    pkill -9 -f "$LOAD_MARK" 2>/dev/null
     rm -f "$LOADPIDS" 2>/dev/null
 }
 
@@ -312,12 +335,29 @@ cleanup() {
     rm -f "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
 }
 
+# test.log 截断：超过 128KB 时只保留最近 32KB。
+truncate_log() {
+    local sz
+    sz=$(wc -c < "$LOG" 2>/dev/null)
+    case "$sz" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    [ "$sz" -gt "$LOG_MAX_BYTES" ] || return 0
+    if tail -c 32768 "$LOG" > "$LOG.tmp.$$" 2>/dev/null; then
+        mv -f "$LOG.tmp.$$" "$LOG" 2>/dev/null || rm -f "$LOG.tmp.$$" 2>/dev/null
+    else
+        rm -f "$LOG.tmp.$$" 2>/dev/null
+        : > "$LOG" 2>/dev/null
+    fi
+}
+
 write_status() {
-    printf '{"running":true,"phase":"%s","elapsed_ms":%s,"temp_c":%s,"peak_c":%s,"wall":%s,"original_wall":%s,"controller":"test_wall","max":[%s],"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"wall_reduced":%s,"test_mode":"%s","pid_active_during_test":%s,"kernel_trip_c":%s,"complete":%s,"interrupted":%s,"sample_count":%s,"samples":[%s]}\n' \
+    printf '{"running":true,"phase":"%s","elapsed_ms":%s,"temp_c":%s,"peak_c":%s,"wall":%s,"original_wall":%s,"controller":"test_wall","max":[%s],"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"wall_reduced":%s,"test_mode":"%s","pid_active_during_test":%s,"kernel_trip_c":%s,"complete":%s,"interrupted":%s,"sample_count":%s,"boost_attempts":%s,"boost_temp":%s,"boost_max":[%s],"boost_abs":[%s],"samples":[%s]}\n' \
         "$PHASE" "$ELAPSED_MS" "$(( T_MC / 1000 ))" "$PEAK_C" "$WALL_C" "$ORIGINAL_WALL_C" "$MAX_JSON" \
         "$CROSSED" "$CONTROL_MS" "$RECOVER_MS" "$FREQ_RELEASE_MS" "$BOOST_OK" "$BOOST_REASON" "$GOVERNOR_LOCKED" "$WALL_REDUCED" \
-        "$TEST_MODE" "0" "$TRIP_C" "$COMPLETE" "$INTERRUPTED" "$SAMPLE_COUNT" "$S_JSON" > "$STATUS.tmp" 2>/dev/null && \
-        mv -f "$STATUS.tmp" "$STATUS" 2>/dev/null
+        "$TEST_MODE" "0" "$TRIP_C" "$COMPLETE" "$INTERRUPTED" "$SAMPLE_COUNT" "$BOOST_ATTEMPTS_DONE" "$BOOST_TEMP_C" "$BOOST_MAX_JSON" "$BOOST_ABS_JSON" "$S_JSON" > "$STATUS.tmp.$$" 2>/dev/null && \
+        mv -f "$STATUS.tmp.$$" "$STATUS" 2>/dev/null
+    rm -f "$STATUS.tmp.$$" 2>/dev/null
 }
 
 write_result() {
@@ -329,8 +369,9 @@ write_result() {
         "$START_C" "$PEAK_C" "$FINAL_C" "$CROSSED" "$CONTROL_MS" "$RECOVER_MS" "$FREQ_RELEASE_MS" "$RECOVER_STOP_MS" "$STOP_MS" \
         "$ELAPSED_MS" "$TEST_MS" "$COMPLETE" "$INTERRUPTED" "$SAMPLE_COUNT" "$DAEMON_OK" "$ALREADY_MIN" "$SAFETY_ABORT" "$CORES" \
         "$BOOST_OK" "$BOOST_REASON" "$GOVERNOR_LOCKED" "$TEST_MODE" "0" "$BOOST_ATTEMPTS_DONE" "$BOOST_TEMP_C" "$BOOST_MAX_JSON" "$BOOST_ABS_JSON" \
-        "$WALL_REDUCED" "$WALL_REDUCED_REASON" "$TRIP_C" "$POST_CONTROL_MAX_C" "$OVER_WALL_AFTER_CONTROL" "$VERDICT_SCOPE" "$S_JSON" > "$RESULT.tmp" 2>/dev/null && \
-        mv -f "$RESULT.tmp" "$RESULT" 2>/dev/null
+        "$WALL_REDUCED" "$WALL_REDUCED_REASON" "$TRIP_C" "$POST_CONTROL_MAX_C" "$OVER_WALL_AFTER_CONTROL" "$VERDICT_SCOPE" "$S_JSON" > "$RESULT.tmp.$$" 2>/dev/null && \
+        mv -f "$RESULT.tmp.$$" "$RESULT" 2>/dev/null
+    rm -f "$RESULT.tmp.$$" 2>/dev/null
 }
 
 early_error() {
@@ -344,15 +385,64 @@ early_error() {
     exit 0
 }
 
+# 停载后温度回墙测量（有界：最多约 3 秒、200ms 采样）。
+# - 已低于墙：0（或首采样时刻实测毫秒）；
+# - 超时/未越墙/中断/读不到温度：保持 -1。
+# 只在主测试窗口结束后调用，不改变 15s 主窗口与取消路径。
+measure_recover_after_stop() {
+    local _rs0=0
+    RECOVER_STOP_MS=-1
+    [ "$CROSSED" = 1 ] || return 0
+    [ "$INTERRUPTED" = 1 ] && return 0
+    [ "$READ_FAIL" = 1 ] && return 0
+    [ "$DAEMON_OK" = 1 ] || return 0
+    if [ "$T_MC" -lt "$WALL_MC" ]; then
+        RECOVER_STOP_MS=0
+        return 0
+    fi
+    uptime_ms
+    _rs0=$OUT_MS
+    while :; do
+        sleep "$RECOVER_STOP_STEP_SLEEP"
+        if ! read_temp_max; then break; fi
+        T_MC=$OUT_TMC
+        if [ "$T_MC" -lt "$WALL_MC" ]; then
+            uptime_ms
+            ms_diff "$OUT_MS" "$_rs0"
+            RECOVER_STOP_MS=$OUT_D
+            break
+        fi
+        uptime_ms
+        ms_diff "$OUT_MS" "$_rs0"
+        [ "$OUT_D" -ge "$RECOVER_STOP_MAX_MS" ] && break
+    done
+    return 0
+}
+
 mkdir -p "$DIR" 2>/dev/null
 trap 'cleanup' EXIT
 trap 'INTERRUPTED=1' TERM INT HUP
 echo $$ > "$TPID" 2>/dev/null
 
-# 清理上一轮残留
-pkill -f "$LOAD_MARK" 2>/dev/null
-rm -f "$LOADPIDS" "$STATUS" "$STATUS.tmp" "$RESULT" "$RESULT.tmp" \
+# 清理上一轮残留：只按旧 test_load.pid + cmdline 校验清理，不使用宽 pkill。
+if [ -f "$LOADPIDS" ]; then
+    while IFS= read -r _lp || [ -n "$_lp" ]; do
+        case "$_lp" in ''|*[!0-9]*) continue ;; esac
+        if kill -0 "$_lp" 2>/dev/null && grep -aq -- "$LOAD_MARK" "/proc/$_lp/cmdline" 2>/dev/null; then
+            kill "$_lp" 2>/dev/null
+        fi
+    done < "$LOADPIDS"
+    sleep 0.2
+    while IFS= read -r _lp || [ -n "$_lp" ]; do
+        case "$_lp" in ''|*[!0-9]*) continue ;; esac
+        if kill -0 "$_lp" 2>/dev/null && grep -aq -- "$LOAD_MARK" "/proc/$_lp/cmdline" 2>/dev/null; then
+            kill -9 "$_lp" 2>/dev/null
+        fi
+    done < "$LOADPIDS"
+fi
+rm -f "$LOADPIDS" "$STATUS" "$STATUS.tmp" "$STATUS.tmp.$$" "$RESULT" "$RESULT.tmp" "$RESULT.tmp.$$" \
       "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
+truncate_log
 
 read_cfg
 tw_discover_clusters
@@ -364,7 +454,9 @@ fi
 if [ -e "$WALL_OFF_FILE" ]; then
     early_error "温控墙已关闭，无法测试降频响应" "先在 WebUI 点顶部状态打开温控墙，再运行烤机自检。"
 fi
+IFS= read -r DAEMON_START_PID < "$DAEMON_PID" 2>/dev/null
 if ! daemon_alive; then
+    DAEMON_OK=0
     early_error "守护进程未运行，无法测试温控墙" "请在 WebUI 确认守护为运行中；必要时重启模块后再测。"
 fi
 if [ "$CL_COUNT" -eq 0 ]; then
@@ -381,6 +473,7 @@ START_C=$(( OUT_TMC / 1000 ))
 PEAK_C=$START_C
 PEAK_MC=$OUT_TMC
 T_MC=$OUT_TMC
+FINAL_C=$START_C
 
 WALL_MC=$(( WALL_C * 1000 ))
 
@@ -413,6 +506,12 @@ while [ "$_attempt" -lt "$BOOST_ATTEMPTS" ]; do
     sleep "$BOOST_STEP_SLEEP"
     _attempt=$(( _attempt + 1 ))
     BOOST_ATTEMPTS_DONE=$_attempt
+    if ! daemon_same; then
+        DAEMON_OK=0
+        DAEMON_EXITED=1
+        echo "daemon exited during boost check at attempt=$_attempt; abort test" >> "$LOG"
+        break
+    fi
     read_temp_max || true
     T_MC=$OUT_TMC
     BOOST_TEMP_C=$(( T_MC / 1000 ))
@@ -438,10 +537,15 @@ if [ "$BOOST_OK" = 1 ]; then
     echo "test boost check: effective max reaches >${BOOST_LOW_PCT}% for all clusters" >> "$LOG"
 else
     read_temp_max
-    T_MC=$OUT_TMC
+    _t_after=$OUT_TMC
+    T_MC=$_t_after
     BOOST_TEMP_C=$(( T_MC / 1000 ))
     _wall_mc=$(( WALL_C * 1000 ))
-    if [ "$T_MC" -ge "$_wall_mc" ]; then
+    if [ "$DAEMON_EXITED" = 1 ]; then
+        # 提速检查因守护退出而中止：不是系统锁频，不能降测试墙或污染原因。
+        BOOST_REASON="system_limit"
+        echo "test boost check aborted: daemon exited; skip test wall fallback" >> "$LOG"
+    elif [ "$T_MC" -ge "$_wall_mc" ]; then
         BOOST_REASON="test_wall"
         echo "test boost check: temperature >= test wall; max lowering is test wall control" >> "$LOG"
     elif all_powersave; then
@@ -453,7 +557,9 @@ else
         if [ "$ORIGINAL_WALL_C" -gt 70 ]; then
             WALL_REDUCED=1
             WALL_REDUCED_REASON="system_limit_repeated_writeback"
-            printf '70\n' > "$TEST_WALL_FILE" 2>/dev/null
+            printf '70\n' > "$TEST_WALL_FILE.tmp.$$" 2>/dev/null && \
+                mv -f "$TEST_WALL_FILE.tmp.$$" "$TEST_WALL_FILE" 2>/dev/null
+            rm -f "$TEST_WALL_FILE.tmp.$$" 2>/dev/null
             : > "$DIR/wake" 2>/dev/null
             WALL_C=70
             WALL_MC=$(( WALL_C * 1000 ))
@@ -468,7 +574,7 @@ fi
 
 echo "test started: original_wall=$ORIGINAL_WALL_C wall=$WALL_C controller=test_wall mode=independent pid_active=0 start=${START_C}C boost_ok=$BOOST_OK boost_reason=$BOOST_REASON wall_reduced=$WALL_REDUCED" >> "$LOG"
 
-if [ "$PRE_INTERRUPT" = 0 ]; then
+if [ "$PRE_INTERRUPT" = 0 ] && [ "$DAEMON_EXITED" = 0 ]; then
     PHASE="heating"
     T_START=0
     uptime_ms
@@ -478,8 +584,14 @@ if [ "$PRE_INTERRUPT" = 0 ]; then
     write_status
 
     # 启动满载负载
-    _cores=${TW_TEST_CORES:-$(nproc 2>/dev/null)}
-    is_uint "$_cores" || _cores=8
+    _cores=""
+    if [ -n "${TW_TEST_CORES:-}" ]; then
+        tw_parse_uint "$TW_TEST_CORES" && _cores=$OUT_NUM
+    fi
+    if [ -z "$_cores" ]; then
+        _cores=$(nproc 2>/dev/null)
+        is_uint "$_cores" || _cores=8
+    fi
     [ "$_cores" -lt 1 ] && _cores=1
     [ "$_cores" -gt 16 ] && _cores=16
     CORES=$_cores
@@ -537,6 +649,23 @@ if [ "$PRE_INTERRUPT" = 0 ]; then
         fi
         if [ $(( ELAPSED_MS - LAST_SAMPLE_MS )) -ge "$SAMPLE_EVERY_MS" ]; then
             append_sample
+        fi
+
+        # 守护进程运行中检查（每 ~500ms）：中途退出是阻断失败，停止负载并保留原
+        # reason 追加说明（最终 daemon=0、verdict=fail，不覆盖中断/取消语义）。
+        if [ $(( ELAPSED_MS - LAST_DAEMON_CHECK_MS )) -ge "$DAEMON_CHECK_EVERY_MS" ]; then
+            LAST_DAEMON_CHECK_MS=$ELAPSED_MS
+            if ! daemon_same; then
+                DAEMON_OK=0
+                DAEMON_EXITED=1
+                stop_load
+                STOPPED=1
+                STOP_MS=$NOW
+                COMPLETE=0
+                PHASE="done"
+                echo "daemon exited during test at elapsed=$ELAPSED_MS; stopping load and preserving partial result" >> "$LOG"
+                break
+            fi
         fi
 
         if [ "$CROSSED" = 0 ] && [ "$T_MC" -ge "$WALL_MC" ]; then
@@ -603,6 +732,11 @@ if [ "$PRE_INTERRUPT" = 0 ]; then
 
         sleep "$SAMPLE_SLEEP"
     done
+elif [ "$DAEMON_EXITED" = 1 ]; then
+    # 提速检查阶段守护退出：无法继续测试，保留已有数据。
+    COMPLETE=0
+    PHASE="done"
+    STOPPED=1
 else
     # 在准备阶段被停止：把已有初始值写进结果。
     ELAPSED_MS=0
@@ -614,7 +748,20 @@ fi
 
 # 结束：清理负载并按情况生成诊断
 stop_load
-if daemon_alive; then DAEMON_OK=1; else DAEMON_OK=0; fi
+# 结尾只在从未发现过守护退出时重新探测；若运行中已判定退出（看门狗可能
+# 很快又拉起一个新守护），不得用当前 pid 覆盖已记录的失败。
+if [ "$DAEMON_EXITED" = 0 ] && ! daemon_same; then
+    if [ "$DAEMON_OK" = 1 ]; then
+        DAEMON_OK=0
+        DAEMON_EXITED=1
+        echo "daemon no longer running at test end" >> "$LOG"
+    fi
+fi
+
+# 停载后温度回墙测量（有界 ≤3s、200ms 采样；只读，不影响主窗口与取消路径）
+if [ "$DAEMON_EXITED" = 0 ] && [ "$PRE_INTERRUPT" = 0 ] && [ "$INTERRUPTED" = 0 ]; then
+    measure_recover_after_stop
+fi
 
 if [ "$READ_FAIL" = 1 ]; then
     VERDICT="error"
@@ -681,9 +828,14 @@ else
     fi
 fi
 
+# 守护退出：阻断失败（不覆盖 incomplete/cancelled），保留并追加原 reason。
 if [ "$DAEMON_OK" = 0 ] && [ "$VERDICT" != "incomplete" ] && [ "$VERDICT" != "cancelled" ]; then
     VERDICT="fail"
-    REASON="测试期间守护进程退出"
+    if [ -n "$REASON" ]; then
+        REASON="测试期间守护进程退出；原结果：$REASON"
+    else
+        REASON="测试期间守护进程退出"
+    fi
     ADVICE="请重启模块/检查 daemon.log；把本报告和 WebUI 诊断数据发给开发者。"
 fi
 

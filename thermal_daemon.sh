@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 daemon v0.6.4-alpha
+# 用户态安卓温控墙 daemon v0.7.0-alpha
 #
 # 设计要点：
 # - 不再写死 cpu0/cpu6。按内核实际 cpufreq policy 发现 1..4 个集群，
@@ -26,6 +26,7 @@ CFG="$DIR/config"
 CEIL_FILE="$DIR/ceilings"
 STATE="$DIR/state.json"
 PIDFILE="$DIR/daemon.pid"
+LOCKFILE="$DIR/.daemon.lock"
 LOG="$DIR/daemon.log"
 ALGO_FILE="$DIR/algo"
 BOOST_FILE="$DIR/boost"
@@ -135,10 +136,7 @@ log_event() {
 }
 
 is_uint() {
-    case "$1" in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    return 0
+    tw_is_uint "$1"
 }
 
 norm_num() {
@@ -176,18 +174,19 @@ load_cfg() {
     local w=95 r=85 i=1 m=$DEFAULT_MARGIN_C k v ms="" s=$DEFAULT_STRENGTH
     local tm=$DEFAULT_TIME_MS kp=$DEFAULT_KP ki=$DEFAULT_KI kd=$DEFAULT_KD
     if [ -f "$CFG" ]; then
-        while IFS='=' read -r k v; do
+        # 最后一行可能没有换行；纯数字且范围安全的配置值才采用。
+        while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
-                WALL_C)    if is_uint "$v"; then norm_num "$v"; w=$OUT_NUM; fi ;;
-                RELEASE_C) if is_uint "$v"; then norm_num "$v"; r=$OUT_NUM; fi ;;
-                INTERVAL)  if is_uint "$v"; then norm_num "$v"; i=$OUT_NUM; fi ;;
-                INTERVAL_MS) if is_uint "$v"; then norm_num "$v"; ms=$OUT_NUM; fi ;;
-                MARGIN_C)  if is_uint "$v"; then norm_num "$v"; m=$OUT_NUM; fi ;;
-                STRENGTH)  if is_uint "$v"; then norm_num "$v"; s=$OUT_NUM; fi ;;
-                TIME_MS)   if is_uint "$v"; then norm_num "$v"; tm=$OUT_NUM; fi ;;
-                KP)        if is_uint "$v"; then norm_num "$v"; kp=$OUT_NUM; fi ;;
-                KI)        if is_uint "$v"; then norm_num "$v"; ki=$OUT_NUM; fi ;;
-                KD)        if is_uint "$v"; then norm_num "$v"; kd=$OUT_NUM; fi ;;
+                WALL_C)      tw_parse_uint "$v" && w=$OUT_NUM ;;
+                RELEASE_C)   tw_parse_uint "$v" && r=$OUT_NUM ;;
+                INTERVAL)    tw_parse_uint "$v" && i=$OUT_NUM ;;
+                INTERVAL_MS) tw_parse_uint "$v" && ms=$OUT_NUM ;;
+                MARGIN_C)    tw_parse_uint "$v" && m=$OUT_NUM ;;
+                STRENGTH)    tw_parse_uint "$v" && s=$OUT_NUM ;;
+                TIME_MS)     tw_parse_uint "$v" && tm=$OUT_NUM ;;
+                KP)          tw_parse_uint "$v" && kp=$OUT_NUM ;;
+                KI)          tw_parse_uint "$v" && ki=$OUT_NUM ;;
+                KD)          tw_parse_uint "$v" && kd=$OUT_NUM ;;
             esac
         done < "$CFG"
     fi
@@ -270,6 +269,9 @@ read_markers() {
     if [ -e "$BOOST_FILE" ] || [ -e "$LEGACY_UNLOCK_FILE" ]; then BOOST=1; fi
     WALL_OFF=0
     if [ -e "$WALL_OFF_FILE" ]; then WALL_OFF=1; fi
+    # 温控墙关闭期间高性能模式无效（二者互斥，正常路径由 ctl 清除标记；
+    # 这里再兜底，避免历史/外部写回的 boost 标记在关闭期间被当作有效状态）。
+    if [ "$WALL_OFF" = 1 ]; then BOOST=0; fi
     TEST_BOOST=0
     TEST_MODE=0
     if [ -e "$TEST_BOOST_FILE" ]; then
@@ -512,6 +514,8 @@ release_on_exit() {
     while [ "$_i" -lt "$CL_COUNT" ]; do
         eval "_node=\$CL_NODE_$_i"
         eval "_max=\$CL_MAX_$_i"
+        # 即使 CL_MAX 来自不可信的 scaling_max_freq，这也是守护启动前的原值；
+        # 退出时写回它可撤销本模块自己的请求（跳过反而会把模块压低的 max 留下）。
         if [ -e "$_node/scaling_max_freq" ] && is_uint "$_max" && [ "$_max" -gt 0 ]; then
             chmod 644 "$_node/scaling_max_freq" 2>/dev/null
             ( echo "$_max" > "$_node/scaling_max_freq" ) 2>/dev/null
@@ -528,10 +532,43 @@ cleanup_pid() {
     rm -f "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
     IFS= read -r p < "$PIDFILE" 2>/dev/null
     if [ "$p" = "$$" ]; then
-        printf 'stopped\n' > "$DAEMON_EXIT_FILE.tmp" 2>/dev/null && \
-            mv -f "$DAEMON_EXIT_FILE.tmp" "$DAEMON_EXIT_FILE" 2>/dev/null
+        # TERM/HUP 的 trap 或 no_cluster 早退已经写过具体原因，EXIT trap
+        # 不得再用 "stopped" 覆盖它。
+        if [ ! -f "$DAEMON_EXIT_FILE" ]; then
+            printf 'stopped\n' > "$DAEMON_EXIT_FILE.tmp" 2>/dev/null && \
+                mv -f "$DAEMON_EXIT_FILE.tmp" "$DAEMON_EXIT_FILE" 2>/dev/null
+        fi
         rm -f "$PIDFILE" 2>/dev/null
     fi
+    # 只删除本进程持有的原子启动锁。
+    p=""
+    IFS= read -r p < "$LOCKFILE" 2>/dev/null
+    if [ "$p" = "$$" ]; then rm -f "$LOCKFILE" 2>/dev/null; fi
+}
+
+# 原子启动锁：用 noclobber 创建（O_EXCL 语义），先写 pid 再校验所有权，
+# 避免两个守护/两个看门狗同时通过“读取 pid + kill -0”检查。
+claim_lock() {
+    local _lk=$1 _pat=$2 _old _cur _try=0
+    while [ "$_try" -lt 5 ]; do
+        if [ -f "$_lk" ]; then
+            _old=""
+            IFS= read -r _old < "$_lk" 2>/dev/null
+            if is_uint "$_old" && [ "$_old" != "$$" ] && kill -0 "$_old" 2>/dev/null && \
+               grep -aq -- "$_pat" "/proc/$_old/cmdline" 2>/dev/null; then
+                return 1
+            fi
+            rm -f "$_lk" 2>/dev/null
+        fi
+        if ( set -C; printf '%s\n' "$$" > "$_lk" ) 2>/dev/null; then
+            _cur=""
+            IFS= read -r _cur < "$_lk" 2>/dev/null
+            [ "$_cur" = "$$" ] && return 0
+        fi
+        _try=$(( _try + 1 ))
+        sleep 0.1
+    done
+    return 1
 }
 
 set_device_info() {
@@ -582,6 +619,11 @@ if [ -f "$PIDFILE" ]; then
     fi
 fi
 
+if ! claim_lock "$LOCKFILE" "thermal_daemon.sh"; then
+    log_now "another daemon is running (lock), exit"
+    exit 0
+fi
+
 trap 'cleanup_pid' EXIT
 trap 'printf "term\\n" > "$DAEMON_EXIT_FILE.tmp" 2>/dev/null; mv -f "$DAEMON_EXIT_FILE.tmp" "$DAEMON_EXIT_FILE" 2>/dev/null; exit 0' TERM INT HUP
 
@@ -623,7 +665,7 @@ while [ "$_ci" -lt "$CL_COUNT" ]; do
     _ci=$(( _ci + 1 ))
 done
 
-log_now "daemon started (v0.6.4-alpha) pid=$$ sys=$SYS clusters=$CL_COUNT sensors=$(printf '%s' "$CPU_ZONES" | wc -w) kind=$CPU_ZONE_KIND interval_ms=$INTERVAL_MS margin=$MARGIN_C strength=$STRENGTH time_ms=$TIME_MS"
+log_now "daemon started (v0.7.0-alpha) pid=$$ sys=$SYS clusters=$CL_COUNT sensors=$(printf '%s' "$CPU_ZONES" | wc -w) kind=$CPU_ZONE_KIND interval_ms=$INTERVAL_MS margin=$MARGIN_C strength=$STRENGTH time_ms=$TIME_MS"
 rm -f "$DAEMON_EXIT_FILE" 2>/dev/null
 
 uptime_ms
@@ -694,7 +736,7 @@ while :; do
     BOOST_EFF=0
     if [ "$BOOST" = 1 ] || [ "$TEST_BOOST" = 1 ]; then BOOST_EFF=1; fi
 
-    _sig="$RUN_WALL:$RUN_RELEASE:$MARGIN_C:$STRENGTH:$TIME_MS:$KP:$KI:$KD:$ALGO:$BOOST_EFF:$WALL_OFF"
+    _sig="$RUN_WALL:$RUN_RELEASE:$MARGIN_C:$STRENGTH:$TIME_MS:$KP:$KI:$KD:$ALGO:$BOOST_EFF:$WALL_OFF:$TEST_BOOST:$TEST_MODE"
     if [ "$ALGO" != "$ALGO_PREV" ] || [ "$_sig" != "$CTRL_SIG_PREV" ]; then
         BIAS=500
         SLOPE_F=0
@@ -740,6 +782,7 @@ while :; do
     if [ "$WALL_OFF" = 1 ]; then
         # 独立“关闭温控墙”：只把本模块 max 请求释放到各集群最高频，之后不再调节。
         if [ "$OFF_DONE" = 0 ]; then
+            _all_req=1
             i=0
             while [ "$i" -lt "$CL_COUNT" ]; do
                 eval "_node=\$CL_NODE_$i"
@@ -747,13 +790,18 @@ while :; do
                 eval "_lastreq=\$REQ$i"
                 eval "_lastts=\$REQ_TS$i"
                 apply_cluster "$_node" "$_max" "$_lastreq" "$_lastts" "$_now"
+                [ "$OUT_REQ" = "$_max" ] || _all_req=0
                 eval "REQ$i=\$OUT_REQ"
                 eval "REQ_TS$i=\$OUT_TS"
                 eval "TGT_$i=\$_max"
                 i=$(( i + 1 ))
             done
-            OFF_DONE=1
-            log_now "wall disabled: released module max requests, control paused"
+            # 只有所有集群都成功提交过释放请求才结束重试；写失败/退避时
+            # 下一轮继续尝试（apply_cluster 自带 10 秒退避）。
+            if [ "$_all_req" = 1 ]; then
+                OFF_DONE=1
+                log_now "wall disabled: released module max requests, control paused"
+            fi
         else
             i=0
             while [ "$i" -lt "$CL_COUNT" ]; do
@@ -880,6 +928,9 @@ while :; do
     if [ "$_state_sig" != "$PREV_STATE_SIG" ]; then
         STATE_DIRTY=1
         PREV_STATE_SIG=$_state_sig
+    elif [ $(( _now - STATE_TS )) -ge 15 ]; then
+        # 状态/目标/上限都没变时，也让 WebUI/诊断看到较新的温度与时间戳。
+        STATE_DIRTY=1
     fi
     if [ "$STATE_DIRTY" = 1 ]; then
         if [ "$_state" != "$PREV_STATE" ] || [ $(( _now - STATE_TS )) -ge 15 ]; then

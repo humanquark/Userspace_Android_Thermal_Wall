@@ -443,10 +443,25 @@
   }
   .warn-bar.show{display:block}
   #errbox{display:none;font-size:12px;color:var(--error);padding:10px 4px}
+
+  /* 0.7.0: 键盘可访问性与禁用态 */
+  details.glass > summary:focus{outline:none}
+  details.glass > summary:focus-visible{outline:2px solid var(--primary);outline-offset:-2px;border-radius:12px}
+  .manual-details summary:focus{outline:none}
+  .manual-details summary:focus-visible{outline:2px solid var(--primary);outline-offset:-2px;border-radius:6px}
+  details[inert]{opacity:.55}
+  details[inert] > summary{cursor:default}
+  input:disabled, button:disabled{cursor:not-allowed}
+  .status-msg{
+    display:none;font-size:12px;color:var(--primary);
+    background:var(--panel-bg);border:1px solid var(--panel-border);
+    border-radius:14px;padding:9px 12px;margin-top:2px;
+  }
+  .status-msg.show{display:block}
 </style>
 </head>
 <body>
-<div class="bg"></div>
+<div class="bg" aria-hidden="true"></div>
 <div class="wrap">
 
   <header class="glass header">
@@ -468,7 +483,7 @@
     </button>
   </header>
 
-  <div class="manual-note" id="manualNote" style="display:none">
+  <div class="manual-note" id="manualNote" style="display:none" role="region" aria-label="安全模式提示">
     <div id="manualNoteText"></div>
     <div id="manualNoteReason" class="note" style="color:var(--error);padding:0"></div>
     <details class="manual-details" id="manualDetails">
@@ -477,9 +492,9 @@
     </details>
     <button class="btn-ghost force-enable" id="manualEnableBtn" type="button">强行开启温控墙</button>
   </div>
-  <div class="warn-bar" id="warnBar">守护进程未运行：请确认模块已启用并重启；当前仅系统默认温控生效。</div>
+  <div class="warn-bar" id="warnBar" role="alert">守护进程未运行：请确认模块已启用并重启；当前仅系统默认温控生效。</div>
 
-  <section class="glass summary">
+  <section class="glass summary" aria-label="当前温度与频率">
     <div class="temp-label">CPU 结温（最高热区）</div>
     <div class="temp-row">
       <span class="temp-big" id="cpuTemp">--</span>
@@ -493,7 +508,7 @@
     </div>
   </section>
 
-  <section class="glass card" id="wallCard">
+  <section class="glass card" id="wallCard" aria-label="降频温度墙设置">
     <div class="card-head">
       <div>
         <div class="card-title">降频温度墙</div>
@@ -509,36 +524,37 @@
     </div>
     <div class="card-sub" style="margin-top:8px">上限 105℃：再往上由系统自身 105℃ 温控接管。</div>
     <div class="card-sub" id="wallPidNote" style="margin-top:8px">PID 控制目标与增益在下方“高级设置”中调整。</div>
-    <button class="btn" id="applyBtn">应用温度墙</button>
+    <button class="btn" id="applyBtn" type="button">应用温度墙</button>
   </section>
 
-  <section class="glass card" id="modeCard">
+  <section class="glass card" id="modeCard" aria-label="性能与算法">
     <div class="card-title" style="margin-bottom:12px">性能与算法</div>
     <div class="mode-row">
       <div>
-        <div class="card-title" style="font-size:13.5px">高性能模式</div>
+        <div class="card-title" style="font-size:13.5px" id="boostLabel">高性能模式</div>
         <div class="card-sub" id="boostDesc">常规各集群上限为硬件最高 90%，开启后提高到 100%；温度墙继续生效</div>
       </div>
-      <label class="switch" aria-label="高性能模式">
-        <input type="checkbox" id="boostSwitch">
-        <span class="track"></span>
+      <label class="switch">
+        <input type="checkbox" id="boostSwitch" role="switch" aria-label="高性能模式" aria-describedby="boostDesc boostHint" title="高性能模式">
+        <span class="track" aria-hidden="true"></span>
       </label>
     </div>
     <div class="mode-warn" id="boostWarn">已开启：把本模块请求上限从常规 90% 提高到各集群硬件最高 100%；温度墙仍按温度降频，系统 cooling、msm_performance 等独立上限仍会叠加。</div>
+    <div class="mode-warn" id="boostHint" role="note"></div>
     <div class="mode-row" style="margin-top:12px">
       <div>
         <div class="card-title" style="font-size:13.5px">自动修复 powersave governor</div>
         <div class="card-sub">检测到全部 CPU 被外部锁成 powersave 时，尝试恢复可用 governor 和频率范围；最多尝试 3 次，不删除其他模块。</div>
       </div>
-      <label class="switch" aria-label="自动修复 powersave governor">
-        <input type="checkbox" id="autoGovSwitch">
-        <span class="track"></span>
+      <label class="switch">
+        <input type="checkbox" id="autoGovSwitch" role="switch" aria-label="自动修复 powersave governor">
+        <span class="track" aria-hidden="true"></span>
       </label>
     </div>
     <div class="algo-row">
-      <div class="algo-title">控制算法</div>
+      <div class="algo-title" id="algoTitle">控制算法</div>
       <div class="algo-controls">
-        <div class="seg" id="algoSeg">
+        <div class="seg" id="algoSeg" role="group" aria-labelledby="algoTitle">
           <button class="seg-btn" data-algo="pid" type="button">PID</button>
           <button class="seg-btn" data-algo="legacy" type="button">旧版线性</button>
         </div>
@@ -613,14 +629,14 @@
         <div class="actions">
           <button class="btn-ghost" id="resetPid" type="button">恢复 PID 默认</button>
         </div>
-        <div class="note" style="margin-top:8px">目标温度和 P/I/D 只影响 PID 算法；降频强度同时作用于旧版线性回退。不会覆盖系统 cooling 或安全墙。</div>
+        <div class="note" style="margin-top:8px">目标温度和 P/I/D 只影响 PID 算法；降频强度同时作用于旧版线性回退。不会覆盖系统 cooling 或安全墙。旧版线性下这些参数不生效（已禁用），切回 PID 后可调整。</div>
       </div>
     </details>
 
-    <div class="note" style="margin-top:12px">常规各集群请求上限为硬件最高 90%（每集群 ceilings 可自定义更低值）；开启高性能模式后请求上限提高到硬件最高 100%，仍不会超过系统 cooling、msm_performance 等独立限制。温控墙不会关闭；要关闭本模块温控墙，请点顶部状态徽章。</div>
+    <div class="note" style="margin-top:12px">常规各集群请求上限为硬件最高 90%（每集群 ceilings 可自定义更低值）；开启高性能模式后请求上限提高到硬件最高 100%，仍不会超过系统 cooling、msm_performance 等独立限制。温控墙不会关闭；要关闭本模块温控墙，请点顶部状态徽章。关闭温控墙会同时退出高性能模式，重新打开墙后需手动再开启。</div>
   </section>
 
-  <section class="glass card" id="tuningCard">
+  <section class="glass card" id="tuningCard" aria-label="采样设置">
     <div class="card-title" style="margin-bottom:12px">采样</div>
 
     <div class="tune-block">
@@ -644,14 +660,14 @@
     </div>
   </section>
 
-  <section class="glass card" id="updateCard">
+  <section class="glass card" id="updateCard" aria-label="模块更新">
     <div class="card-head">
       <div>
         <div class="card-title">模块更新</div>
         <div class="card-sub" id="updateVer">检查 GitHub Release 中的新版本</div>
       </div>
     </div>
-    <div class="update-status" id="updateStatus">尚未检查更新</div>
+    <div class="update-status" id="updateStatus" role="status" aria-live="polite">尚未检查更新</div>
     <div class="update-actions">
       <button class="btn-ghost" id="updateCheckBtn" type="button">检查更新</button>
       <button class="btn-ghost" id="updateDownloadBtn" type="button" disabled>下载更新包</button>
@@ -660,7 +676,7 @@
   </section>
 
 
-  <section class="glass card" id="testCard">
+  <section class="glass card" id="testCard" aria-label="烤机自检">
     <div class="card-head">
       <div>
         <div class="card-title">烤机自检</div>
@@ -679,7 +695,7 @@
       <svg id="testChart" class="chart-svg" viewBox="0 0 400 270" preserveAspectRatio="xMidYMid meet" role="img" aria-label="烤机温度与主频曲线"></svg>
       <div class="chart-empty" id="testChartEmpty">烤机后显示温度与主频曲线；上方设置会联动墙线与预测</div>
     </div>
-    <div class="test-result" id="testResult"></div>
+    <div class="test-result" id="testResult" aria-live="polite"></div>
     <div class="actions">
       <button class="btn-ghost" id="testStop" type="button" style="display:none">停止测试</button>
       <button class="btn-ghost" id="copyTest" type="button">复制报告</button>
@@ -705,8 +721,8 @@
     <div class="inner">
       <textarea id="diagBox" readonly>展开后生成…</textarea>
       <div class="actions">
-        <button class="btn-ghost" id="refreshDiag">刷新诊断</button>
-        <button class="btn-ghost" id="copyDiag">复制</button>
+        <button class="btn-ghost" id="refreshDiag" type="button">刷新诊断</button>
+        <button class="btn-ghost" id="copyDiag" type="button">复制</button>
       </div>
       <div class="note" style="margin-top:8px">已合并：设备/预检/状态/温控组件/CPU 区间 trip/cooling/cpufreq/日志/负载与残留进程。</div>
     </div>
@@ -715,9 +731,9 @@
   <div class="note" id="footNote">数据来自内核 thermal_zone / cpufreq sysfs。</div>
   <div class="note" style="text-align:center;margin-top:2px">内核 trip 线为只读温度阈值，本模块只写 scaling_max_freq，不修改 trip / cooling。</div>
   <div class="note" style="text-align:center;margin-top:2px">开发者：Deepseek V4.1Flash, humanquark</div>
-  <div id="errbox"></div>
+  <div class="status-msg" id="statusMsg" role="status" aria-live="polite"></div>
+  <div id="errbox" role="alert"></div>
 </div>
-
 <script>
 (function(){
   'use strict';
@@ -751,36 +767,418 @@
 })();
 </script>
 <script>
+(function(global){
+  'use strict';
+  /* 纯函数模块：与 thermal_daemon.sh 的 pid_step / calc_freq / 强度缩放逐项对应。
+     不依赖 DOM，可在 node 中直接测试（见 /tmp 下的对拍脚本）。 */
+  var TIME_PERIOD_MS = 2000000000;
+  var HARD_HYST_MC = 500;
+
+  function trunc(x){ return x < 0 ? Math.ceil(x) : Math.floor(x); }
+  function clamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
+
+  function createPidState(){
+    return { tf:null, slope:0, bias:500, applied:null, latch:false, lastMs:0 };
+  }
+
+  /*
+   * 与 daemon pid_step(raw_mc, now_ms, wall_c, margin_c) 相同的状态机。
+   * raw_mc: 原始温度（毫摄氏度，整数）；now_ms: 相对时间（毫秒，整数）；
+   * p: { kp, ki, kd, strength, time }
+   * 返回 0..1000 的归一化输出（OUT_PM）。
+   */
+  function pidStep(st, rawMc, nowMs, wallC, marginC, p){
+    var wallM = wallC * 1000;
+    var targetM = (wallC - marginC) * 1000;
+    var raw = rawMc;
+    var tf = st.tf, slope = st.slope, bias = st.bias, applied = st.applied, latch = st.latch;
+    var dt = 0, newf, slopeRaw, err, pterm, dterm, scale, rawOut, u;
+
+    if (tf === null) {
+      tf = raw;
+      st.lastMs = nowMs;
+      slope = 0;
+      dt = 0;
+    } else {
+      dt = nowMs - st.lastMs;
+      if (dt < 0) dt += TIME_PERIOD_MS;
+      dt = clamp(dt, 50, 5000);
+      /* 与 daemon 逐项一致：newf = T + trunc((raw-T)*3/5 或 *7/20)。
+         daemon 写法是 (raw > tf) ? (tf + (raw - tf) * 3 / 5) : (tf + (raw - tf) * 7 / 20)，
+         整数除法向零截断的是“差值”而不是加完 T 之后的结果（两者在负数时差 1）。 */
+      newf = (raw > tf) ? (tf + trunc((raw - tf) * 3 / 5)) : (tf + trunc((raw - tf) * 7 / 20));
+      slopeRaw = trunc((newf - tf) * 1000 / dt);
+      slope = slope + trunc((slopeRaw - slope) / 2);
+      slope = Math.max(-100000, Math.min(100000, slope));
+      tf = newf;
+      st.lastMs = nowMs;
+    }
+
+    /* 硬墙：只在“进入锁存的那一步”把正积分乘 7/8 回退一次（与 daemon 相同）；
+       锁存期间不再重复衰减，直到原始温度降到墙下 0.5℃ 才释放。 */
+    if (raw >= wallM) {
+      if (!latch) {
+        if (bias > 0) bias = trunc(bias * 7 / 8);
+        latch = true;
+      }
+    } else if (latch) {
+      if (raw <= wallM - 500) latch = false;
+    }
+    if (latch) {
+      bias = Math.min(1000, Math.max(-300, bias));
+      applied = 0;
+      st.tf = tf; st.slope = slope; st.bias = bias; st.applied = applied; st.latch = latch;
+      return 0;
+    }
+
+    err = targetM - tf;
+    if (err > 300 && bias < 0) bias = 0;
+    pterm = clamp(trunc(err * p.kp / 1000), -600, 600);
+    dterm = clamp(trunc(-(slope * p.kd / 1000)), -600, 600);
+    scale = 50 + p.strength;
+    pterm = trunc(pterm * scale / 100);
+    dterm = trunc(dterm * scale / 100);
+    rawOut = bias + pterm + dterm;
+    u = Math.max(0, Math.min(1000, rawOut));
+
+    /* 条件积分（抗饱和）：输出到顶不再加正积分，输出到底不再加负积分。 */
+    if (err > 0) {
+      if (rawOut < 1000) {
+        bias = bias + trunc(trunc(p.ki * err / 1000) * dt / 1000);
+      }
+    } else if (err < 0) {
+      if (rawOut > 0) {
+        bias = bias + trunc(trunc(p.ki * err / 1000) * dt * 65 / 100000);
+      }
+    }
+    bias = Math.min(1000, Math.max(-300, bias));
+
+    if (p.time > 0 && applied !== null && dt > 0) {
+      u = trunc((applied * p.time + u * dt) / (p.time + dt));
+      u = Math.max(0, Math.min(1000, u));
+    }
+    applied = u;
+    st.tf = tf; st.slope = slope; st.bias = bias; st.applied = applied; st.latch = latch;
+    return u;
+  }
+
+  /* daemon calc_freq + STRENGTH 缩放（legacy）。tc 为整数摄氏度。 */
+  function legacyFreq(tc, wall, release, ceilF, minF, strength){
+    var raw, ratio, red;
+    if (wall <= release || tc <= release) {
+      raw = ceilF;
+    } else if (tc >= wall) {
+      raw = minF;
+    } else {
+      ratio = trunc((wall - tc) * 100 / (wall - release));
+      raw = minF + trunc((ceilF - minF) * ratio / 100);
+    }
+    if (tc < wall && strength !== 50) {
+      red = ceilF - raw;
+      red = trunc(red * (50 + strength) / 100);
+      raw = ceilF - red;
+      if (raw < minF) raw = minF;
+    }
+    return raw;
+  }
+
+  function solve3(m, y){
+    var a = [[m[0][0],m[0][1],m[0][2],y[0]],[m[1][0],m[1][1],m[1][2],y[1]],[m[2][0],m[2][1],m[2][2],y[2]]];
+    var i, r, r2, c, k, j, f, tmp, v, piv;
+    for (i = 0; i < 3; i++) {
+      piv = i;
+      for (r = i + 1; r < 3; r++) if (Math.abs(a[r][i]) > Math.abs(a[piv][i])) piv = r;
+      if (Math.abs(a[piv][i]) < 1e-12) return null;
+      tmp = a[i]; a[i] = a[piv]; a[piv] = tmp;
+      for (r2 = i + 1; r2 < 3; r2++) {
+        f = a[r2][i] / a[i][i];
+        for (c = i; c < 4; c++) a[r2][c] -= f * a[i][c];
+      }
+    }
+    var out = [0,0,0];
+    for (k = 2; k >= 0; k--) {
+      v = a[k][3];
+      for (j = k + 1; j < 3; j++) v -= a[k][j] * out[j];
+      out[k] = v / a[k][k];
+    }
+    return out;
+  }
+
+  /* 由满载样本拟合 dT/dt = A*(freq/max) + B*T + C */
+  function fitPlant(samples, fmax){
+    if (!(fmax > 0)) return null;
+    var rows = [];
+    var prev = null, i, j, k, s, dt, r, T, dy;
+    for (i = 0; i < samples.length; i++) {
+      s = samples[i];
+      if (s.load !== 1 || !(s.freq > 0)) { prev = null; continue; }
+      if (prev) {
+        dt = s.t - prev.t;
+        if (dt >= 0.05 && dt <= 2.0) {
+          r = ((prev.freq + s.freq) / 2) / fmax;
+          T = (prev.temp + s.temp) / 2;
+          dy = (s.temp - prev.temp) / dt;
+          if (isFinite(r) && isFinite(T) && isFinite(dy)) rows.push({r:r, T:T, dy:dy});
+        }
+      }
+      prev = s;
+    }
+    if (rows.length < 4) return null;
+    var sr2=0, srT=0, sr=0, sT2=0, sT=0, sry=0, sTy=0, sy=0, n=rows.length;
+    for (j = 0; j < rows.length; j++) {
+      var q = rows[j];
+      sr2 += q.r*q.r; srT += q.r*q.T; sr += q.r;
+      sT2 += q.T*q.T; sT += q.T; sry += q.r*q.dy; sTy += q.T*q.dy; sy += q.dy;
+    }
+    var sol = solve3([[sr2,srT,sr],[srT,sT2,sT],[sr,sT,n]], [sry,sTy,sy]);
+    if (sol) {
+      var A=sol[0], B=sol[1], C=sol[2];
+      if (isFinite(A)&&isFinite(B)&&isFinite(C)&&B < -0.001&&B > -1&&A > 0&&A < 80) {
+        var eq1 = -(A + C) / B;
+        var eq0 = -C / B;
+        if (isFinite(eq1) && eq1 > 45 && eq1 < 160 && eq0 > -20 && eq0 < 80) {
+          return {A:A, B:B, C:C};
+        }
+      }
+    }
+    /* 回归不稳时，固定热时间常数再拟合 A/C，至少提供稳定的预测方向。 */
+    var B2 = -0.075;
+    var sr2b=0, srb=0, syb=0, sryb=0;
+    for (k = 0; k < rows.length; k++) {
+      var w = rows[k], yy = w.dy - B2 * w.T;
+      sr2b += w.r*w.r; srb += w.r; syb += yy; sryb += w.r*yy;
+    }
+    var den = n*sr2b - srb*srb;
+    if (Math.abs(den) < 1e-9) return null;
+    var A2 = (n*sryb - srb*syb) / den;
+    var C2 = (syb - A2*srb) / n;
+    if (!(A2 > 0 && A2 < 80)) return null;
+    var ee = -(A2 + C2) / B2;
+    if (!(isFinite(ee) && ee > 45 && ee < 160)) return null;
+    return {A:A2, B:B2, C:C2};
+  }
+
+  /*
+   * 预测。settings: { wall, margin, release, strength, time, kp, ki, kd, algo, boost }
+   * main: { abs, min, ceil }。与旧实现相比：
+   *  - PID 改为调用 pidStep（整数毫度步进，与 daemon 一致），锁存期只回退一次积分；
+   *  - legacy 直接用 daemon calc_freq + 强度缩放；boost 决定用 abs 还是 base_ceil。
+   * 返回 {temp:[[t,℃]...], freq:[[t,kHz]...]}（400ms 采样点；实际为每 2 步一点）。
+   */
+  function buildPrediction(samples, settings, main){
+    if (!samples || samples.length < 4 || !main || !(main.abs > 0)) return null;
+    var load = [], i, j;
+    for (i = 0; i < samples.length; i++) if (samples[i].load === 1) load.push(samples[i]);
+    if (load.length < 4) return null;
+    var start = load[0], endT = load[load.length - 1].t;
+    for (j = 0; j < samples.length; j++) {
+      if (samples[j].t > start.t && samples[j].load === 0) { endT = samples[j].t; break; }
+    }
+    if (endT - start.t < 1) return null;
+    var model = fitPlant(samples, main.abs);
+    if (!model) return null;
+
+    var wall = Number(settings.wall);
+    var margin = Number(settings.margin);
+    var release = Number(settings.release);
+    if (!isFinite(wall) || !isFinite(margin) || !isFinite(release)) return null;
+    var fmin = Number(main.min) || 0;
+    var ceil = settings.boost ? Number(main.abs) : Number(main.ceil);
+    if (!isFinite(fmin) || !isFinite(ceil)) return null;
+    var A = model.A, B = model.B, C = model.C;
+    var pidParams = {
+      kp: Number(settings.kp), ki: Number(settings.ki), kd: Number(settings.kd),
+      strength: Number(settings.strength), time: Number(settings.time)
+    };
+    if (!isFinite(pidParams.kp) || !isFinite(pidParams.ki) || !isFinite(pidParams.kd) ||
+        !isFinite(pidParams.strength) || !isFinite(pidParams.time)) return null;
+    var legacy = (settings.algo === 'legacy');
+    var dtMs = 100;
+    var state = createPidState();
+    var temp = Number(start.temp);
+    if (!isFinite(temp)) return null;
+    var predT = [], predF = [];
+    var maxSteps = Math.ceil((endT - start.t) / (dtMs / 1000));
+    if (!(maxSteps > 0)) return null;
+    if (maxSteps > 6000) maxSteps = 6000;
+    for (var n = 0; n <= maxSteps; n++) {
+      var tSec = start.t + n * dtMs / 1000;
+      var rawMc = Math.round(temp * 1000);
+      var freq;
+      if (legacy) {
+        freq = legacyFreq(trunc(rawMc / 1000), wall, release, ceil, fmin, pidParams.strength);
+      } else {
+        var pm = pidStep(state, rawMc, n * dtMs, wall, margin, pidParams);
+        var ir = ceil - fmin;
+        freq = fmin + trunc(ir / 1000) * pm + trunc(((ir % 1000) * pm) / 1000);
+        if (freq > ceil) freq = ceil;  /* 数值兜底，正常不会触发 */
+      }
+      if (!isFinite(freq)) return null;
+      var ratio = freq / main.abs;
+      var dy = A * ratio + B * temp + C;
+      if (n > 0) {
+        temp = clamp(temp + dy * (dtMs / 1000), 0, 200);
+        if (n % 2 === 0 || n === maxSteps) {
+          predT.push([tSec, temp]);
+          predF.push([tSec, freq]);
+        }
+      }
+    }
+    return {temp:predT, freq:predF};
+  }
+
+  var api = {
+    TIME_PERIOD_MS: TIME_PERIOD_MS,
+    HARD_HYST_MC: HARD_HYST_MC,
+    trunc: trunc,
+    clamp: clamp,
+    createPidState: createPidState,
+    pidStep: pidStep,
+    legacyFreq: legacyFreq,
+    solve3: solve3,
+    fitPlant: fitPlant,
+    buildPrediction: buildPrediction
+  };
+  global.TWSim = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
 (function(){
   'use strict';
+
+  /* ============ 基础工具 ============ */
   var $ = function(id){ return document.getElementById(id); };
   var DIR = '/data/adb/modules/thermal_wall_95';
   var hasKsu = (typeof window.ksu !== 'undefined') && window.ksu;
 
   if (!hasKsu) {
-    $('errbox').style.display = 'block';
-    $('errbox').textContent = '请通过 KernelSU / SukiSU 管理器中的 WebUI 打开本页面。';
-    $('stateBadge').textContent = '未连接';
-    $('stateBadge').className = 'badge unknown';
+    var eb0 = $('errbox');
+    if (eb0) { eb0.style.display = 'block'; eb0.textContent = '请通过 KernelSU / SukiSU 管理器中的 WebUI 打开本页面。'; }
+    var sb0 = $('stateBadge');
+    if (sb0) { sb0.textContent = '未连接'; sb0.className = 'badge unknown'; }
     return;
   }
 
   try {
-    var info = JSON.parse(window.ksu.moduleInfo());
-    if (info && info.moduleDir) DIR = info.moduleDir;
+    if (window.ksu.moduleInfo) {
+      var info = JSON.parse(window.ksu.moduleInfo());
+      if (info && info.moduleDir) {
+        var md = String(info.moduleDir).replace(/[^A-Za-z0-9_./-]/g, '');
+        if (md.charAt(0) === '/') DIR = md;
+      }
+    }
   } catch(e) {}
 
-  // KernelSU/SukiSU 的同步 exec() 底层是 libsu 的 fastCmd()，它只返回“单行”输出。
-  // components / log 是多行文本，用同步版会被截成最后一行（表现为空白）。
-  // 改用带 callback 的异步 exec(cmd, cb)：Kotlin 侧把 stdout 各行用 \n 拼好后回调。
+  var Sim = window.TWSim || null;
+
+  function errText(err){
+    return (err && err.message) ? String(err.message) : '命令错误';
+  }
+  function parseJson(out){
+    if (out === null || out === undefined) return null;
+    var s = String(out).trim();
+    if (!s) return null;
+    try { return JSON.parse(s); } catch(e) { return null; }
+  }
+  function clampNum(v, lo, hi, def){
+    v = Number(v);
+    if (!isFinite(v)) v = def;
+    if (v < lo) v = lo;
+    if (v > hi) v = hi;
+    return v;
+  }
+  function fmtFreq(khz){
+    var v = Number(khz) || 0;
+    if (v <= 0) return '--';
+    return (v / 1000000).toFixed(2) + ' GHz';
+  }
+  function stateLabel(s){
+    if (s === 'throttling') return '限频中';
+    if (s === 'moderate') return '调节中';
+    if (s === 'released') return '已释放';
+    if (s === 'off') return '已关闭';
+    if (s === 'manual') return '待手动启用';
+    return '无数据';
+  }
+  function fmtInterval(v){
+    if (v < 1000) return v + ' ms / 次';
+    var s = v / 1000;
+    return (s % 1 === 0 ? s.toFixed(0) : s.toFixed(2).replace(/0+$/, '')) + ' s / 次';
+  }
+  function fmtMs(v){
+    return (v !== null && v !== undefined && Number(v) >= 0) ? (Number(v) + 'ms') : '—';
+  }
+  function hasVal(v){ return v !== null && v !== undefined; }
+
+  /* 提示：优先用管理器原生 toast；不可用时落到页面底部 aria-live 区域 */
+  var statusMsgTimer = null;
+  function toast(msg){
+    msg = String(msg);
+    var shown = false;
+    try {
+      if (window.ksu && window.ksu.toast) { window.ksu.toast(msg); shown = true; }
+    } catch(e) {}
+    if (shown) return;
+    var box = $('statusMsg');
+    if (!box) return;
+    box.textContent = msg;
+    box.classList.add('show');
+    if (statusMsgTimer) clearTimeout(statusMsgTimer);
+    statusMsgTimer = setTimeout(function(){ box.classList.remove('show'); }, 6000);
+  }
+  function showError(msg){
+    var eb = $('errbox');
+    if (!eb) return;
+    eb.style.display = 'block';
+    eb.textContent = String(msg);
+  }
+  function clearError(){
+    var eb = $('errbox');
+    if (!eb) return;
+    eb.style.display = 'none';
+    eb.textContent = '';
+  }
+
+  function copyText(text, okMsg, failMsg){
+    text = String(text === null || text === undefined ? '' : text);
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    try { ta.select(); ta.setSelectionRange(0, text.length); } catch(e) {}
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch(e) {}
+    try { document.body.removeChild(ta); } catch(e) {}
+    if (ok) { toast(okMsg); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        var p = navigator.clipboard.writeText(text);
+        if (p && p.then) {
+          p.then(function(){ toast(okMsg); }, function(){ toast(failMsg); });
+        } else {
+          toast(okMsg);
+        }
+      } catch(e) {
+        toast(failMsg);
+      }
+    } else {
+      toast(failMsg);
+    }
+  }
+
+  /* ============ KernelSU 命令通道 ============ */
+  // KernelSU/SukiSU 的同步 exec() 底层是 libsu 的 fastCmd()，只返回单行输出；
+  // 多行命令（components/log/diagnostics）必须走带 callback 的异步 exec(cmd, cb)。
   var cmdSeq = 0;
   function execCmd(cmd, timeoutMs){
     timeoutMs = timeoutMs || 12000;
     return new Promise(function(resolve, reject){
-      if (!window.ksu || !window.ksu.exec) {
-        reject(new Error('no ksu exec'));
-        return;
-      }
+      if (!window.ksu || !window.ksu.exec) { reject(new Error('no ksu exec')); return; }
       var cb = '__tw_cb_' + (++cmdSeq);
       var done = false;
       var timer = setTimeout(function(){
@@ -790,14 +1188,18 @@
         reject(new Error('命令超时'));
       }, timeoutMs);
       window[cb] = function(code, out, err){
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        try { delete window[cb]; } catch(e) {}
-        out = (out === null || out === undefined) ? '' : String(out);
-        err = (err === null || err === undefined) ? '' : String(err);
-        if (out.length > 0 || code === 0) resolve(out);
-        else reject(new Error(err || ('exit ' + code)));
+        try {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { delete window[cb]; } catch(e) {}
+          out = (out === null || out === undefined) ? '' : String(out);
+          err = (err === null || err === undefined) ? '' : String(err);
+          if (out.length > 0 || code === 0) resolve(out);
+          else reject(new Error(err || ('exit ' + code)));
+        } catch(e) {
+          try { reject(e); } catch(_e) {}
+        }
       };
       try {
         window.ksu.exec(cmd, cb);
@@ -815,80 +1217,21 @@
   function ctl(args, timeoutMs){
     return execCmd('/system/bin/sh "' + DIR + '/thermal_ctl.sh" ' + args, timeoutMs);
   }
-  function toast(msg){
-    if (window.ksu.toast) window.ksu.toast(msg);
-  }
-  function esc(s){
-    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){
-      if (c === '&') return '&amp;';
-      if (c === '<') return '&lt;';
-      if (c === '>') return '&gt;';
-      if (c === '"') return '&quot;';
-      return '&#39;';
-    });
-  }
-  function copyText(text, okMsg, failMsg){
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.left = '-9999px';
-    ta.style.top = '0';
-    document.body.appendChild(ta);
-    ta.focus();
-    try { ta.select(); ta.setSelectionRange(0, text.length); } catch(e) {}
-    var ok = false;
-    try { ok = document.execCommand('copy'); } catch(e) {}
-    document.body.removeChild(ta);
-    if (ok) { toast(okMsg); return; }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      try {
-        var p = navigator.clipboard.writeText(text);
-        if (p && p.then) {
-          p.then(function(){ toast(okMsg); }, function(){ toast(failMsg); });
-        } else {
-          toast(okMsg);
-        }
-      } catch(e) {
-        toast(failMsg);
-      }
-    } else {
-      toast(failMsg);
-    }
-  }
-  function fmtFreq(khz){
-    var v = Number(khz) || 0;
-    if (v <= 0) return '--';
-    return (v / 1000000).toFixed(2) + ' GHz';
-  }
-  function stateLabel(s){
-    if (s === 'throttling') return '限频中';
-    if (s === 'moderate') return '调节中';
-    if (s === 'released') return '已释放';
-    if (s === 'off') return '已关闭';
-    if (s === 'manual') return '待手动启用';
-    return '无数据';
-  }
 
-  var dragging = false;
-  var interacting = false;
-  var slider = $('wallSlider');
-  var wallMin = 70;
-  var wallMax = 105;
+  /* ============ 页面状态 ============ */
+  var DEFAULT_MARGIN = 1;
+  var wallMin = 70, wallMax = 105;
   var lastData = null;
   var fails = 0;
   var applying = false;
   var lastAppliedWall = null;
   var algo = 'pid';
-  var DEFAULT_MARGIN = 1;
   var margin = DEFAULT_MARGIN;
   var targetC = 94;
   var intervalMs = 1000;
   var strength = 35;
   var timeMs = 250;
-  var kp = 180;
-  var ki = 25;
-  var kd = 150;
+  var kp = 180, ki = 25, kd = 150;
   var savedInterval = 1000;
   var savedPid = {margin:1, target:94, kp:180, ki:25, kd:150, strength:35, time:250};
   var intervalBusy = false;
@@ -896,7 +1239,6 @@
   var intervalFocused = false;
   var wallOff = false;
   var manualNeeded = false;
-  var preflightSafe = true;
   var preflightReason = '';
   var startupLoop = false;
   var boostOn = false;
@@ -908,39 +1250,22 @@
   var algoBusy = false;
   var updateBusy = false;
   var updateState = null;
+  var updateDownloaded = false;
   var testRunning = false;
+  var testBusy = false;
+  var testStopBusy = false;
   var testPollTimer = null;
+  var testPollGen = 0;
   var testPollFails = 0;
   var testStatusLoading = false;
   var lastTest = null;
   var lastLiveTest = null;
+  var drag = {wall:false, interval:false, pid:false};
+  var refreshSeq = 0;
+  var refreshApplied = 0;
+  var refreshTimer = null;
 
-  function updateSliderUi(v, rel){
-    v = Math.round(Number(v));
-    if (!isFinite(v)) v = 95;
-    if (v < wallMin) v = wallMin;
-    if (v > wallMax) v = wallMax;
-    rel = Math.round(Number(rel));
-    if (!isFinite(rel) || rel >= v) rel = Math.max(40, v - 10);
-    $('wallVal').textContent = v + '℃';
-    if (algo === 'pid') {
-      targetC = Math.max(40, v - margin);
-      $('scaleRelease').textContent = '目标 ' + targetC + '℃';
-      $('releaseSub').textContent = 'PID 目标 ' + targetC + '℃ · 硬墙 ' + v + '℃';
-    } else {
-      $('scaleRelease').textContent = '释放 ' + rel + '℃';
-      $('releaseSub').textContent = '≤ ' + rel + '℃ 全释放，' + v + '℃ 满限';
-    }
-    $('scaleMin').textContent = wallMin + '℃';
-    $('scaleMax').textContent = wallMax + '℃';
-    var pct = (wallMax > wallMin) ? (v - wallMin) / (wallMax - wallMin) * 100 : 0;
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
-    slider.style.setProperty('--pct', pct + '%');
-    if (!dragging) slider.value = String(v);
-    if (typeof syncTargetUi === 'function') syncTargetUi(v);
-  }
-
+  var slider = $('wallSlider');
   var intervalSlider = $('intervalSlider');
   var intervalInput = $('intervalInput');
   var targetSlider = $('targetSlider');
@@ -949,14 +1274,18 @@
   var kdSlider = $('kdSlider');
   var strengthSlider = $('strengthSlider');
   var timeSlider = $('timeSlider');
+  var boostSwitch = $('boostSwitch');
+  var autoGovSwitch = $('autoGovSwitch');
 
-  function clampNum(v, lo, hi, def){
-    v = Number(v);
-    if (!isFinite(v)) v = def;
-    if (v < lo) v = lo;
-    if (v > hi) v = hi;
-    return v;
+  function anyBusy(){
+    return !!(wallBusy || boostBusy || autoGovBusy || govBusy || algoBusy || intervalBusy ||
+              pidBusy || applying || updateBusy || testBusy);
   }
+  function interactingNow(){
+    return !!(drag.wall || drag.interval || drag.pid || intervalFocused);
+  }
+
+  /* ============ 数值滑杆 ============ */
   function setRangeUi(el, v, lo, hi){
     if (!el) return;
     el.value = String(v);
@@ -965,27 +1294,84 @@
     if (p > 100) p = 100;
     el.style.setProperty('--pct', p + '%');
   }
+  function updateSliderUi(v, rel){
+    v = Math.round(Number(v));
+    if (!isFinite(v)) v = 95;
+    if (v < wallMin) v = wallMin;
+    if (v > wallMax) v = wallMax;
+    rel = Math.round(Number(rel));
+    if (!isFinite(rel) || rel >= v) rel = Math.max(40, v - 10);
+    var wv = $('wallVal');
+    if (wv) wv.textContent = v + '℃';
+    if (algo === 'pid') {
+      // target 以 ctl status 为准：非拖动时保留已同步的 targetC（只做范围收敛），
+      // 拖动墙值时按当前 margin 联动；不再无条件用 wall-margin 覆盖。
+      if (drag.wall || !isFinite(targetC)) targetC = Math.max(40, v - margin);
+      targetC = clampNum(targetC, Math.max(40, v - 10), v - 1, v - 1);
+      margin = v - targetC;
+      var sr = $('scaleRelease');
+      if (sr) sr.textContent = '目标 ' + targetC + '℃';
+      var rs = $('releaseSub');
+      if (rs) rs.textContent = 'PID 目标 ' + targetC + '℃ · 硬墙 ' + v + '℃';
+    } else {
+      var sr2 = $('scaleRelease');
+      if (sr2) sr2.textContent = '释放 ' + rel + '℃';
+      var rs2 = $('releaseSub');
+      if (rs2) rs2.textContent = '≤ ' + rel + '℃ 全释放，' + v + '℃ 满限';
+    }
+    var smin = $('scaleMin');
+    if (smin) smin.textContent = wallMin + '℃';
+    var smax = $('scaleMax');
+    if (smax) smax.textContent = wallMax + '℃';
+    var pct = (wallMax > wallMin) ? (v - wallMin) / (wallMax - wallMin) * 100 : 0;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    if (slider) {
+      slider.style.setProperty('--pct', pct + '%');
+      if (!drag.wall) slider.value = String(v);
+    }
+    syncTargetUi(v);
+  }
   function configWallNow(){
-    var w = Number(slider.value);
-    if (lastData && !dragging && !interacting) {
+    var w = Number(slider && slider.value);
+    if (lastData && !drag.wall && !interactingNow()) {
       var x = Number(lastData.wall);
-      if (isFinite(x)) w = x;
+      if (isFinite(x) && x > 0) w = x;
     }
     if (!isFinite(w) || w <= 0) w = 95;
     return w;
   }
+  /*
+   * 目标温度与墙值联动。PID：target = wall - margin。
+   * legacy：目标不参与控制，显示 ctl status 的 target（= 墙值），不做 wall-margin 覆盖。
+   */
   function syncTargetUi(wallOverride){
     var w = (wallOverride !== undefined && isFinite(Number(wallOverride))) ? Number(wallOverride) : configWallNow();
     w = Math.round(w);
     var lo = Math.max(40, w - 10), hi = w - 1;
     if (lo > hi) lo = hi;
     if (!targetSlider) return;
-    targetC = clampNum(w - margin, lo, hi, hi);
-    margin = w - targetC;
     targetSlider.min = String(lo);
     targetSlider.max = String(hi);
-    setRangeUi(targetSlider, targetC, lo, hi);
-    $('targetVal').textContent = String(targetC);
+    if (algo !== 'pid') {
+      // legacy：目标温度不参与控制，显示 ctl status 的 target（= 墙值）；
+      // 不做 wall-margin 本地推算，也不把它夹进 PID 的墙下 1..10℃ 区间
+      // （面板此时整体 inert/disabled，仅作只读展示）。
+      if (!isFinite(targetC) || targetC <= 0) targetC = w;
+      var lhi = Math.max(hi, targetC), llo = Math.min(lo, targetC);
+      targetSlider.min = String(llo);
+      targetSlider.max = String(lhi);
+      setRangeUi(targetSlider, targetC, llo, lhi);
+      var tvL = $('targetVal');
+      if (tvL) tvL.textContent = String(Math.round(targetC));
+    } else {
+      if (drag.wall || !isFinite(targetC) || targetC <= 0) targetC = w - margin;
+      targetC = clampNum(targetC, lo, hi, hi);
+      margin = w - targetC;
+      setRangeUi(targetSlider, targetC, lo, hi);
+      var tv = $('targetVal');
+      if (tv) tv.textContent = String(Math.round(targetC));
+    }
     var sc = $('targetScale');
     if (sc && sc.children.length >= 2) {
       sc.children[0].textContent = lo + '℃';
@@ -1005,11 +1391,12 @@
     setRangeUi(kdSlider, kd, 0, 200);
     setRangeUi(strengthSlider, strength, 0, 100);
     setRangeUi(timeSlider, timeMs, 0, 2000);
-    $('kpVal').textContent = String(Math.round(kp));
-    $('kiVal').textContent = String(Math.round(ki));
-    $('kdVal').textContent = String(Math.round(kd));
-    $('strengthVal').textContent = String(Math.round(strength));
-    $('timeVal').textContent = String(Math.round(timeMs));
+    var e;
+    e = $('kpVal'); if (e) e.textContent = String(Math.round(kp));
+    e = $('kiVal'); if (e) e.textContent = String(Math.round(ki));
+    e = $('kdVal'); if (e) e.textContent = String(Math.round(kd));
+    e = $('strengthVal'); if (e) e.textContent = String(Math.round(strength));
+    e = $('timeVal'); if (e) e.textContent = String(Math.round(timeMs));
   }
   function savePidUi(){
     savedPid = {margin:margin, target:targetC, kp:kp, ki:ki, kd:kd, strength:strength, time:timeMs};
@@ -1025,7 +1412,27 @@
     syncPidUi();
     if (lastData) updateSliderUi(lastData.wall, lastData.release);
     drawTestChart();
+    refreshButtonStates();
   }
+  function updateIntervalUi(v, writeInput){
+    v = Math.round(Number(v));
+    if (!isFinite(v)) v = 1000;
+    if (v < 50) v = 50;
+    if (v > 2000) v = 2000;
+    intervalMs = v;
+    if (intervalSlider) {
+      intervalSlider.value = String(v);
+      var p = (v - 50) / 1950 * 100;
+      if (p < 0) p = 0;
+      if (p > 100) p = 100;
+      intervalSlider.style.setProperty('--pct', p + '%');
+    }
+    var ih = $('intervalHint');
+    if (ih) ih.textContent = fmtInterval(v);
+    if (writeInput !== false && !intervalFocused && intervalInput) intervalInput.value = String(v);
+  }
+
+  /* ============ PID 参数操作 ============ */
   function pidName(key){
     if (key === 'target') return '目标温度';
     if (key === 'kp') return 'P 增益';
@@ -1060,11 +1467,15 @@
   }
   function applyPid(key, v, label){
     if (pidBusy) return;
-    pidBusy = true; refreshButtonStates();
-    ctl('set-pid ' + key + ' ' + Math.round(Number(v)), 8000).then(function(out){
-      pidBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+    // legacy 下高级设置 inert/disabled；这里再兜底，保证不会发出 set-pid。
+    if (algo !== 'pid') { restorePidUi(); return; }
+    v = Math.round(Number(v));
+    if (!isFinite(v)) { restorePidUi(); return; }
+    pidBusy = true;
+    refreshButtonStates();
+    ctl('set-pid ' + key + ' ' + v, 8000).then(function(out){
+      pidBusy = false;
+      var r = parseJson(out);
       if (r && r.ok) {
         applyPidResult(r, (label || pidName(key)) + '已更新');
       } else {
@@ -1073,19 +1484,20 @@
         refresh();
       }
     }, function(err){
-      pidBusy = false; refreshButtonStates();
+      pidBusy = false;
       restorePidUi();
-      toast('设置失败: ' + (err && err.message ? err.message : '命令错误'));
+      toast('设置失败: ' + errText(err));
       refresh();
     });
   }
   function applyPidReset(){
     if (pidBusy) return;
-    pidBusy = true; refreshButtonStates();
+    if (algo !== 'pid') { restorePidUi(); return; }
+    pidBusy = true;
+    refreshButtonStates();
     ctl('reset-pid', 8000).then(function(out){
-      pidBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+      pidBusy = false;
+      var r = parseJson(out);
       if (r && r.ok) {
         applyPidResult(r, 'PID 参数已恢复默认');
       } else {
@@ -1094,179 +1506,28 @@
         refresh();
       }
     }, function(err){
-      pidBusy = false; refreshButtonStates();
+      pidBusy = false;
       restorePidUi();
-      toast('恢复失败: ' + (err && err.message ? err.message : '命令错误'));
+      toast('恢复失败: ' + errText(err));
       refresh();
     });
   }
 
-  function fmtInterval(v){
-    if (v < 1000) return v + ' ms / 次';
-    var s = v / 1000;
-    return (s % 1 === 0 ? s.toFixed(0) : s.toFixed(2).replace(/0+$/, '')) + ' s / 次';
-  }
-
-  function updateIntervalUi(v, writeInput){
+  /* ============ 温度墙 / 查询间隔 ============ */
+  function applyWall(v){
     v = Math.round(Number(v));
-    if (!isFinite(v)) v = 1000;
-    if (v < 50) v = 50;
-    if (v > 2000) v = 2000;
-    intervalMs = v;
-    intervalSlider.value = String(v);
-    var p = (v - 50) / 1950 * 100;
-    if (p < 0) p = 0;
-    if (p > 100) p = 100;
-    intervalSlider.style.setProperty('--pct', p + '%');
-    $('intervalHint').textContent = fmtInterval(v);
-    if (writeInput !== false && !intervalFocused) intervalInput.value = String(v);
-  }
-
-  function applyInterval(v){
-    v = Math.round(Number(v));
-    if (!isFinite(v)) v = savedInterval;
-    if (v < 50) v = 50;
-    if (v > 2000) v = 2000;
-    if (intervalBusy) return;
-    intervalBusy = true; refreshButtonStates();
-    ctl('set-interval ' + v, 8000).then(function(out){
-      intervalBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
-      if (r && r.ok) {
-        intervalMs = Number(r.interval_ms) || v;
-        savedInterval = intervalMs;
-        updateIntervalUi(intervalMs, true);
-        toast('查询间隔已设为 ' + fmtInterval(intervalMs));
-        setTimeout(refresh, 250);
-      } else {
-        intervalInput.value = String(savedInterval);
-        updateIntervalUi(savedInterval, true);
-        toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
-        refresh();
-      }
-    }, function(err){
-      intervalBusy = false; refreshButtonStates();
-      intervalInput.value = String(savedInterval);
-      updateIntervalUi(savedInterval, true);
-      toast('设置失败: ' + (err && err.message ? err.message : '命令错误'));
-      refresh();
-    });
-  }
-
-  slider.addEventListener('input', function(){
-    dragging = true;
-    interacting = true;
-    updateSliderUi(slider.value);
-    refreshButtonStates();
-    drawTestChart();
-  });
-  slider.addEventListener('pointerdown', function(){ interacting = true; });
-  slider.addEventListener('touchstart', function(){ interacting = true; }, {passive:true});
-  function endSliderTouch(){
-    dragging = false;
-    refreshButtonStates();
-    setTimeout(function(){ interacting = false; refreshButtonStates(); }, 250);
-  }
-  slider.addEventListener('pointerup', endSliderTouch);
-  slider.addEventListener('pointercancel', endSliderTouch);
-  slider.addEventListener('touchend', endSliderTouch);
-  slider.addEventListener('touchcancel', endSliderTouch);
-  slider.addEventListener('change', function(){
-    endSliderTouch();
-    if (!testRunning && !busyGlobal()) applyWall(Number(slider.value));
-  });
-  $('applyBtn').addEventListener('click', function(){
-    if (lastAppliedWall !== null && Math.round(Number(slider.value)) === Math.round(Number(lastAppliedWall))) {
-      toast('温度墙未改变');
+    if (!isFinite(v)) return;
+    if (testRunning || applying || wallBusy || !lastData) return;
+    if (lastAppliedWall !== null && v === Math.round(Number(lastAppliedWall))) {
+      refreshButtonStates();
       return;
     }
-    applyWall(Number(slider.value));
-  });
-
-  intervalSlider.addEventListener('input', function(){
-    interacting = true;
-    updateIntervalUi(intervalSlider.value, true);
-  });
-  intervalSlider.addEventListener('pointerdown', function(){ interacting = true; });
-  intervalSlider.addEventListener('touchstart', function(){ interacting = true; }, {passive:true});
-  intervalSlider.addEventListener('pointerup', endSliderTouch);
-  intervalSlider.addEventListener('pointercancel', endSliderTouch);
-  intervalSlider.addEventListener('touchend', endSliderTouch);
-  intervalSlider.addEventListener('touchcancel', endSliderTouch);
-  intervalSlider.addEventListener('change', function(){
-    endSliderTouch();
-    if (!testRunning && !busyGlobal()) applyInterval(Number(intervalSlider.value));
-  });
-
-  intervalInput.addEventListener('focus', function(){
-    intervalFocused = true;
-    interacting = true;
-  });
-  intervalInput.addEventListener('input', function(){
-    if (intervalInput.value === '') return;
-    var iv = Number(intervalInput.value);
-    if (!isFinite(iv)) return;
-    updateIntervalUi(iv, false);
-  });
-  intervalInput.addEventListener('change', function(){
-    if (!testRunning && !busyGlobal()) applyInterval(Number(intervalInput.value));
-  });
-  intervalInput.addEventListener('blur', function(){
-    intervalFocused = false;
-    setTimeout(function(){ interacting = false; }, 250);
-  });
-  intervalInput.addEventListener('keydown', function(e){
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      intervalInput.blur();
-    }
-  });
-
-  function bindPidSlider(el, key, onInput){
-    if (!el) return;
-    el.addEventListener('input', function(){
-      interacting = true;
-      onInput(clampNum(el.value, 0, 100000, 0));
-      syncPidUi();
-      drawTestChart();
-    });
-    el.addEventListener('pointerdown', function(){ interacting = true; });
-    el.addEventListener('touchstart', function(){ interacting = true; }, {passive:true});
-    el.addEventListener('pointerup', endSliderTouch);
-    el.addEventListener('pointercancel', endSliderTouch);
-    el.addEventListener('touchend', endSliderTouch);
-    el.addEventListener('touchcancel', endSliderTouch);
-    el.addEventListener('change', function(){
-      endSliderTouch();
-      if (testRunning || busyGlobal()) { restorePidUi(); return; }
-      var v = (key === 'target') ? targetC : clampNum(el.value, 0, 100000, 0);
-      applyPid(key, v);
-    });
-  }
-  bindPidSlider(kpSlider, 'kp', function(v){ kp = clampNum(v, 0, 300, 180); });
-  bindPidSlider(kiSlider, 'ki', function(v){ ki = clampNum(v, 0, 200, 25); });
-  bindPidSlider(kdSlider, 'kd', function(v){ kd = clampNum(v, 0, 200, 150); });
-  bindPidSlider(strengthSlider, 'strength', function(v){ strength = clampNum(v, 0, 100, 35); });
-  bindPidSlider(timeSlider, 'time', function(v){ timeMs = clampNum(v, 0, 2000, 250); });
-  bindPidSlider(targetSlider, 'target', function(v){
-    var w = configWallNow();
-    var lo = Math.max(40, w - 10), hi = w - 1;
-    targetC = clampNum(v, lo, hi, targetC);
-    margin = w - targetC;
-    updateSliderUi(w, lastData ? lastData.release : w - 10);
-  });
-  $('resetPid').addEventListener('click', function(){ applyPidReset(); });
-  function applyWall(v){
-    if (testRunning || applying || wallBusy || !lastData) return;
-    if (lastAppliedWall !== null && Math.round(Number(v)) === Math.round(Number(lastAppliedWall))) return;
-    applying = true; refreshButtonStates();
+    applying = true;
+    refreshButtonStates();
     ctl('set ' + v, 8000).then(function(out){
-      applying = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+      applying = false;
+      var r = parseJson(out);
       if (r && r.ok) {
-        refreshButtonStates();
         lastAppliedWall = Number(r.wall);
         toast('温度墙已设为 ' + r.wall + '℃');
         updateSliderUi(r.wall, r.release);
@@ -1278,460 +1539,155 @@
         refresh();
       }
     }, function(err){
-      applying = false; refreshButtonStates();
-      toast('设置失败: ' + (err && err.message ? err.message : '命令错误'));
+      applying = false;
+      toast('设置失败: ' + errText(err));
       refresh();
     });
   }
-
-  var boostSwitch = $('boostSwitch');
-  boostSwitch.addEventListener('change', function(){
-    if (testRunning || wallOff || manualNeeded || boostBusy) {
-      boostSwitch.checked = boostOn;
-      if (testRunning) toast('烤机进行中，结束后再修改高性能模式');
-      return;
-    }
-    if (wallOff) {
-      boostSwitch.checked = false;
-      toast('请先点顶部状态打开温控墙');
-      return;
-    }
-    var want = boostSwitch.checked;
-    boostBusy = true; refreshButtonStates();
-    ctl('set-boost ' + (want ? 'on' : 'off'), 8000).then(function(out){
-      boostBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+  function applyInterval(v){
+    v = Math.round(Number(v));
+    if (!isFinite(v)) v = savedInterval;
+    if (v < 50) v = 50;
+    if (v > 2000) v = 2000;
+    if (intervalBusy) return;
+    intervalBusy = true;
+    refreshButtonStates();
+    ctl('set-interval ' + v, 8000).then(function(out){
+      intervalBusy = false;
+      var r = parseJson(out);
       if (r && r.ok) {
-        boostOn = (Number(r.boost !== undefined ? r.boost : r.unlock) === 1);
-        boostSwitch.checked = boostOn;
-        $('boostWarn').classList.toggle('show', boostOn);
+        intervalMs = Number(r.interval_ms) || v;
+        savedInterval = intervalMs;
+        updateIntervalUi(intervalMs, true);
+        toast('查询间隔已设为 ' + fmtInterval(intervalMs));
         refreshButtonStates();
-        toast(boostOn ? '高性能模式已开启：请求上限提高到硬件 100%（温度墙继续生效）' : '已恢复常规频率上限（硬件 90%）');
-        setTimeout(refresh, 300);
+        setTimeout(refresh, 250);
       } else {
-        boostSwitch.checked = !want;
+        updateIntervalUi(savedInterval, true);
         toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
         refresh();
       }
     }, function(err){
-      boostBusy = false; refreshButtonStates();
-      boostSwitch.checked = !want;
-      toast('设置失败: ' + (err && err.message ? err.message : '命令错误'));
+      intervalBusy = false;
+      updateIntervalUi(savedInterval, true);
+      toast('设置失败: ' + errText(err));
       refresh();
     });
-  });
+  }
 
-  var autoGovSwitch = $('autoGovSwitch');
-  autoGovSwitch.addEventListener('change', function(){
-    if (testRunning || autoGovBusy) {
-      autoGovSwitch.checked = autoGovOn;
-      if (testRunning) toast('烤机进行中，结束后再修改自动修复设置');
-      return;
-    }
-    var want = autoGovSwitch.checked;
-    autoGovBusy = true; refreshButtonStates();
+  /* ============ 高性能 / 自动修复 / 算法 ============ */
+  function setBoostUi(on){
+    boostOn = !!on;
+    if (boostSwitch) boostSwitch.checked = boostOn;
+    var bw = $('boostWarn');
+    if (bw) bw.classList.toggle('show', boostOn && !wallOff);
+  }
+  function applyBoost(want){
+    boostBusy = true;
+    refreshButtonStates();
+    ctl('set-boost ' + (want ? 'on' : 'off'), 8000).then(function(out){
+      boostBusy = false;
+      var r = parseJson(out);
+      if (r && r.ok) {
+        var on = (Number(r.boost !== undefined ? r.boost : r.unlock) === 1);
+        setBoostUi(on);
+        refreshButtonStates();
+        toast(on ? '高性能模式已开启：请求上限提高到硬件 100%（温度墙继续生效）' : '已恢复常规频率上限（硬件 90%）');
+        setTimeout(refresh, 300);
+      } else {
+        setBoostUi(boostOn);
+        var e = r && r.err;
+        toast(e === 'wall_off' ? '温控墙已关闭：请先打开温控墙再开启高性能模式' : ('设置失败' + (e ? ': ' + e : '')));
+        refresh();
+      }
+    }, function(err){
+      boostBusy = false;
+      setBoostUi(boostOn);
+      toast('设置失败: ' + errText(err));
+      refresh();
+    });
+  }
+  function applyAutoGov(want){
+    autoGovBusy = true;
+    refreshButtonStates();
     ctl('set-autogov ' + (want ? 'on' : 'off'), 8000).then(function(out){
-      autoGovBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+      autoGovBusy = false;
+      var r = parseJson(out);
       if (r && r.ok) {
         autoGovOn = (Number(r.auto_gov) === 1);
-        autoGovSwitch.checked = autoGovOn;
+        if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
         refreshButtonStates();
         toast(autoGovOn ? '已开启 powersave governor 自动修复' : '已关闭 powersave governor 自动修复');
         setTimeout(refresh, 250);
       } else {
-        autoGovSwitch.checked = !want;
+        if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
         toast('设置失败' + (r && r.err ? ': ' + r.err : ''));
         refresh();
       }
     }, function(err){
-      autoGovBusy = false; refreshButtonStates();
-      autoGovSwitch.checked = !want;
-      toast('设置失败: ' + (err && err.message ? err.message : '命令错误'));
+      autoGovBusy = false;
+      if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
+      toast('设置失败: ' + errText(err));
       refresh();
     });
-  });
-
-  // 顶部状态徽章就是本模块温控墙的总开关：正常时点击关闭，已关闭时点击打开。
-  var stateBadge = $('stateBadge');
-  stateBadge.addEventListener('click', function(){
-    if (wallBusy || !lastData) return;
-    var turnOn = wallOff;
-    if (!turnOn && manualNeeded) {
-      if (!window.confirm('当前设备被预检判定为存在未知或外部温控逻辑，尚未启用温度墙。已查看诊断并确认手动启用？')) return;
-    } else if (!turnOn) {
-      if (!window.confirm('关闭本模块的温控墙？关闭后本模块不再按温度限制 CPU 频率，系统自身 105℃ 温控仍会生效。\n\n之后点顶部“已关闭”即可重新打开。')) return;
-    }
-    wallBusy = true; refreshButtonStates();
-    ctl('set-wall ' + (turnOn ? 'on' : 'off'), 8000).then(function(out){
-      wallBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+  }
+  function applyAlgo(a){
+    if (testRunning || algoBusy || a === algo) return;
+    algoBusy = true;
+    refreshButtonStates();
+    ctl('set-algo ' + a, 8000).then(function(out){
+      algoBusy = false;
+      var r = parseJson(out);
       if (r && r.ok) {
-        wallOff = (Number(r.wall_off) === 1);
+        algo = (r.algo === 'legacy') ? 'legacy' : 'pid';
+        renderAlgo();
         refreshButtonStates();
-        toast(wallOff ? '本模块温控墙已关闭' : '本模块温控墙已打开');
-        setTimeout(refresh, 250);
-      } else {
-        var werr = r && r.err;
-        toast(werr === 'test_running' ? '烤机测试进行中，结束或停止后再关闭温控墙' :
-              ('切换失败' + (werr ? ': ' + werr : '')));
-        refresh();
-      }
-    }, function(err){
-      wallBusy = false; refreshButtonStates();
-      toast('切换失败: ' + (err && err.message ? err.message : '命令错误'));
-      refresh();
-    });
-  });
-
-  var manualEnableBtn = $('manualEnableBtn');
-  if (manualEnableBtn) manualEnableBtn.addEventListener('click', function(){
-    if (wallBusy || !lastData) return;
-    if (!window.confirm('已确认诊断并把单条诊断信息发给开发者？确认后将手动启用温控墙。')) return;
-    wallBusy = true; refreshButtonStates();
-    ctl('set-wall on', 8000).then(function(out){
-      wallBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
-      if (r && r.ok) {
-        wallOff = false;
-        manualNeeded = false;
-        refreshButtonStates();
-        toast('已手动启用本模块温控墙');
-        setTimeout(refresh, 250);
-      } else {
-        toast('启用失败' + (r && r.err ? ': ' + r.err : ''));
-        refresh();
-      }
-    }, function(err){
-      wallBusy = false; refreshButtonStates();
-      toast('启用失败: ' + (err && err.message ? err.message : '命令错误'));
-      refresh();
-    });
-  });
-
-  var repairGovBtn = $('repairGovBtn');
-  if (repairGovBtn) repairGovBtn.addEventListener('click', function(){
-    if (govBusy) return;
-    govBusy = true; refreshButtonStates();
-    ctl('repair-governor', 8000).then(function(out){
-      govBusy = false; refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
-      if (r && r.ok) {
-        refreshButtonStates();
-        toast('已恢复 ' + r.changed + ' 个集群的 governor：' + (r.governor || 'normal'));
+        if (lastData) updateSliderUi(lastData.wall, lastData.release);
+        drawTestChart();
+        toast('控制算法: ' + (algo === 'pid' ? 'PID（PI + 斜率阻尼）' : '旧版线性'));
         setTimeout(refresh, 300);
       } else {
-        toast('governor 修复失败；请检查 uperf/Scene 的 powersave 模式或系统省电模式');
+        toast('切换失败' + (r && r.err ? ': ' + r.err : ''));
         refresh();
       }
     }, function(err){
-      govBusy = false; refreshButtonStates();
-      toast('修复失败: ' + (err && err.message ? err.message : '命令错误'));
+      algoBusy = false;
+      toast('切换失败: ' + errText(err));
       refresh();
     });
-  });
-
-  var algoButtons = $('algoSeg').getElementsByTagName('button');
-  var _ai;
-  for (_ai = 0; _ai < algoButtons.length; _ai++) {
-    (function(btn){
-      btn.addEventListener('click', function(){
-        var a = btn.getAttribute('data-algo');
-        if (testRunning || algoBusy || a === algo) return;
-        algoBusy = true; refreshButtonStates();
-        ctl('set-algo ' + a, 8000).then(function(out){
-          algoBusy = false; refreshButtonStates();
-          var r = null;
-          try { r = JSON.parse(String(out).trim()); } catch(e) {}
-          if (r && r.ok) {
-            algo = (r.algo === 'legacy') ? 'legacy' : 'pid';
-            renderAlgo();
-            refreshButtonStates();
-            if (lastData) updateSliderUi(lastData.wall, lastData.release);
-            toast('控制算法: ' + (algo === 'pid' ? 'PID（PI + 斜率阻尼）' : '旧版线性'));
-            setTimeout(refresh, 300);
-          } else {
-            toast('切换失败' + (r && r.err ? ': ' + r.err : ''));
-            refresh();
-          }
-        }, function(err){
-          algoBusy = false; refreshButtonStates();
-          toast('切换失败: ' + (err && err.message ? err.message : '命令错误'));
-          refresh();
-        });
-      });
-    })(algoButtons[_ai]);
   }
-
-  function phaseLabel(p){
-    if (p === 'heating') return '加热中';
-    if (p === 'holding') return '已越墙 · 观察降频';
-    if (p === 'recovering') return '已停载 · 观察回墙';
-    if (p === 'starting') return '准备中';
-    if (p === 'done') return '收尾';
-    return p || '准备中';
-  }
-  function verdictLabel(v){
-    if (v === 'pass') return '通过';
-    if (v === 'warn') return '注意';
-    if (v === 'fail') return '失败';
-    if (v === 'inconclusive') return '无法判断';
-    if (v === 'error') return '错误';
-    if (v === 'cancelled') return '已停止';
-    if (v === 'incomplete') return '未完成（已保留数据）';
-    return '未测试';
-  }
-  function fmtMs(v){
-    return (v !== null && v !== undefined && Number(v) >= 0) ? (Number(v) + 'ms') : '—';
-  }
-  function updateButtonStates(){
-    function setDisabled(id, val){
-      var el = $(id);
-      if (el) el.disabled = !!val;
-    }
-    var busy = !!(wallBusy || boostBusy || algoBusy || intervalBusy || pidBusy || applying || govBusy || autoGovBusy || updateBusy);
-    var backendBlocked = !!lastData && (!lastData.daemon || !lastData.sensor || Number(lastData.sensor) === 0);
-    var notReady = !lastData || testRunning || wallOff || manualNeeded || backendBlocked;
-    var govLocked = !!(lastData && Number(lastData.governor_locked) === 1);
-    var autoGovAllowed = !testRunning && !wallBusy && !govBusy && !autoGovBusy;
-
-    var btn = $('testBtn');
-    if (btn) {
-      btn.textContent = testRunning ? '测试中…' : '开始测试';
-      btn.disabled = notReady || busy;
-    }
-    var stopBtn = $('testStop');
-    if (stopBtn) { stopBtn.style.display = testRunning ? '' : 'none'; stopBtn.disabled = !testRunning; }
-    setDisabled('boostSwitch', testRunning || notReady || busy);
-    setDisabled('stateBadge', wallBusy || testRunning || !lastData);
-    setDisabled('manualEnableBtn', wallBusy || testRunning || !lastData);
-    setDisabled('applyBtn', applying || testRunning || !lastData || (lastAppliedWall !== null && Math.round(Number(slider.value)) === Math.round(Number(lastAppliedWall))) || wallBusy);
-    setDisabled('intervalSlider', testRunning || busy);
-    setDisabled('intervalInput', testRunning || busy);
-    setDisabled('autoGovSwitch', !autoGovAllowed || !lastData);
-    setDisabled('repairGovBtn', !govLocked || testRunning || busy);
-    setDisabled('testStop', !testRunning);
-    setDisabled('copyTest', !lastTest);
-    setDisabled('refreshDiag', !!diagBusy || testRunning);
-    setDisabled('copyDiag', !!diagBusy || !$('diagBox').value || $('diagBox').value === '生成中…');
-    setDisabled('updateCheckBtn', updateBusy);
-    setDisabled('updateDownloadBtn', updateBusy || !updateState || Number(updateState.available) !== 1 || updateState.status !== 'available');
-    setDisabled('resetPid', testRunning || busy || algo !== 'pid');
-    var bs = $('algoSeg').getElementsByTagName('button');
-    for (var i = 0; i < bs.length; i++) bs[i].disabled = testRunning || busy;
-    var live = $('testLive');
-    if (live && testRunning) live.classList.add('show');
-    var manualDetails = $('manualDetails');
-    if (manualDetails) manualDetails.style.pointerEvents = busy ? 'none' : '';
-    var pidDetails = $('pidDetails');
-    if (pidDetails) pidDetails.classList.toggle('disabled', testRunning || busy || algo !== 'pid');
-  }
-  function updateTestUi(){ updateButtonStates(); }
-  function refreshButtonStates(){ if (typeof updateButtonStates === "function") updateButtonStates(); }
-  function busyGlobal(){ return !!(wallBusy || boostBusy || algoBusy || intervalBusy || pidBusy || applying || govBusy || autoGovBusy || updateBusy); }
-  function renderTestLive(st){
-    if (!st) return;
-    lastTest = null;
-    lastLiveTest = st;
-    $('testLive').classList.add('show');
-    $('testResult').classList.remove('show');
-    $('testPhase').textContent = phaseLabel(st.phase);
-    var el = Number(st.elapsed_ms);
-    $('testElapsed').textContent = isFinite(el) ? (el / 1000).toFixed(1) + 's' : '';
-    $('testTemp').textContent = (st.temp_c === null || st.temp_c === undefined) ? '--' : String(st.temp_c);
-    var meta = '峰值 ' + (st.peak_c === null || st.peak_c === undefined ? '--' : st.peak_c) +
-               '℃ · 墙 ' + (st.wall === null || st.wall === undefined ? '--' : st.wall) + '℃';
-    if (Number(st.crossed) === 1) meta += ' · 已越墙';
-    if (Number(st.control_ms) >= 0) meta += ' · 降频 ' + st.control_ms + 'ms';
-    if (Number(st.recover_ms) >= 0) meta += ' · 回墙 ' + st.recover_ms + 'ms';
-    if (Number(st.wall_reduced) === 1) meta += ' · 测试墙临时 70℃';
-    if (Number(st.boost_ok) === 1) meta += ' · 自动提速生效';
-    $('testMeta').textContent = meta;
-    var pct = Math.min(100, Math.round((isFinite(el) ? el : 0) / 15000 * 100));
-    $('testBar').style.width = pct + '%';
-    drawTestChart();
-    updateTestUi();
-  }
-  function renderTestResult(st){
-    if (!st) return;
-    lastTest = st;
-    lastLiveTest = null;
-    $('testLive').classList.remove('show');
-    var verdict = st.verdict || 'error';
-    var metrics = [];
-    if (st.peak_c !== null && st.peak_c !== undefined) metrics.push(['峰值', st.peak_c + '℃']);
-    if (st.wall !== null && st.wall !== undefined) metrics.push(['温度墙', st.wall + '℃']);
-    if (Number(st.wall_reduced) === 1 && st.original_wall !== undefined) metrics.push(['原温度墙', st.original_wall + '℃']);
-    metrics.push(['越墙', Number(st.crossed) ? '是' : '否']);
-    metrics.push(['控制响应', fmtMs(st.control_ms)]);
-    metrics.push(['回墙（带载）', fmtMs(st.recover_ms)]);
-    if (st.freq_release_ms !== null && st.freq_release_ms !== undefined) metrics.push(['频率释放', fmtMs(st.freq_release_ms)]);
-    if (Number(st.recover_after_stop_ms) >= 0) metrics.push(['回墙（停载后）', fmtMs(st.recover_after_stop_ms)]);
-    metrics.push(['控制方式', '独立测试墙（不调用 PID）']);
-    if (st.boost_ok !== null && st.boost_ok !== undefined) {
-      var boostText = Number(st.boost_ok) ? '生效' :
-        (st.boost_reason === 'test_wall' ? '测试墙降频生效' :
-         (st.boost_reason === 'governor_locked' ? 'governor 被锁定' :
-          (st.boost_reason === 'system_limit' ? '被系统限制' : '未生效')));
-      metrics.push(['自动提速', boostText]);
-    }
-    if (Number(st.wall_reduced) === 1) metrics.push(['测试墙', '临时 70℃']);
-    if (st.cores) metrics.push(['负载核数', st.cores]);
-    if (st.sample_count) metrics.push(['采样数', st.sample_count]);
-    if (Number(st.complete) === 0) metrics.push(['完整', '否（中断）']);
-    if (st.elapsed_ms !== null && st.elapsed_ms !== undefined) metrics.push(['耗时', (Number(st.elapsed_ms) / 1000).toFixed(1) + 's']);
-    var html = '<div class="test-verdict ' + esc(verdict) + '">' + esc(verdictLabel(verdict)) + '</div>';
-    html += '<div class="test-reason">' + esc(st.reason || '') + '</div>';
-    if (st.advice) html += '<div class="test-advice">' + esc(st.advice) + '</div>';
-    html += '<div class="test-metrics">';
-    for (var i = 0; i < metrics.length; i++) {
-      html += '<div class="test-metric"><div class="k">' + esc(metrics[i][0]) +
-              '</div><div class="v">' + esc(metrics[i][1]) + '</div></div>';
-    }
-    html += '</div>';
-    $('testResult').innerHTML = html;
-    $('testResult').classList.add('show');
-    drawTestChart();
-    updateTestUi();
-  }
-  function stopTestPolling(){
-    if (testPollTimer) {
-      clearTimeout(testPollTimer);
-      testPollTimer = null;
-    }
-  }
-  function startTestPoll(){
-    if (testPollTimer) return;
-    testPollTimer = setTimeout(pollTest, 500);
-  }
-  function pollTest(){
-    testPollTimer = null;
-    if (!testRunning) return;
-    ctl('test-status', 8000).then(function(out){
-      var st = null;
-      try { st = JSON.parse(String(out).trim()); } catch(e) {}
-      if (!st) {
-        testPollFails++;
-        if (testPollFails < 5) testPollTimer = setTimeout(pollTest, 500);
-        else { testRunning = false; updateTestUi(); toast('测试状态读取失败'); }
-        return;
-      }
-      testPollFails = 0;
-      if (st.running) {
-        renderTestLive(st);
-        testPollTimer = setTimeout(pollTest, 500);
-      } else {
-        testRunning = false;
-        updateTestUi();
-        if (st.verdict && st.verdict !== 'none') renderTestResult(st);
-      }
-    }, function(err){
-      testPollFails++;
-      if (testPollFails < 5) testPollTimer = setTimeout(pollTest, 500);
-      else { testRunning = false; updateTestUi(); toast('测试状态读取失败'); }
-    });
-  }
-  function refreshTestStatus(){
-    if (testStatusLoading) return;
-    testStatusLoading = true;
-    ctl('test-status', 8000).then(function(out){
-      testStatusLoading = false;
-      var st = null;
-      try { st = JSON.parse(String(out).trim()); } catch(e) {}
-      if (!st) return;
-      if (st.running) {
-        testRunning = true;
-        updateTestUi();
-        renderTestLive(st);
-        startTestPoll();
-      } else {
-        testRunning = false;
-        stopTestPolling();
-        updateTestUi();
-        if (st.verdict && st.verdict !== 'none') renderTestResult(st);
-        else {
-          lastTest = null; lastLiveTest = null;
-          $('testLive').classList.remove('show');
-          $('testResult').classList.remove('show');
-          drawTestChart();
-        }
-      }
-    }, function(err){
-      testStatusLoading = false;
-    });
-  }
-
-  $('testBtn').addEventListener('click', function(){
-    if (testRunning) return;
-    if (wallOff || manualNeeded) { toast('请先确认诊断并手动启用温控墙'); return; }
-    if (!lastData || !lastData.daemon || Number(lastData.sensor) === 0) {
-      toast('守护或温度传感器不可用，无法测试');
-      return;
-    }
-    if (!window.confirm('烤机会让 CPU 短时满载并明显发热，约 15 秒，可随时停止。继续？')) return;
-    testPollFails = 0;
-    ctl('test-start', 8000).then(function(out){
-      refreshButtonStates();
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
+  function applyWallSwitch(turnOn, after){
+    if (wallBusy || !lastData) return;
+    wallBusy = true;
+    refreshButtonStates();
+    ctl('set-wall ' + (turnOn ? 'on' : 'off'), 8000).then(function(out){
+      wallBusy = false;
+      var r = parseJson(out);
       if (r && r.ok) {
-        testRunning = true;
-        updateTestUi();
-        lastTest = null;
-        lastLiveTest = null;
-        $('testResult').classList.remove('show');
-        $('testLive').classList.add('show');
-        $('testPhase').textContent = '准备中';
-        $('testTemp').textContent = '--';
-        $('testMeta').textContent = '';
-        $('testElapsed').textContent = '';
-        $('testBar').style.width = '0%';
-        drawTestChart();
-        startTestPoll();
+        wallOff = (Number(r.wall_off) === 1);
+        if (!turnOn) {
+          // D5：关闭墙会同时退出高性能模式；本地同步显示，随后以 status 为准。
+          setBoostUi(Number(r.boost) === 1 ? true : false);
+        }
+        if (turnOn) manualNeeded = false;
+        refreshButtonStates();
+        toast(wallOff ? '本模块温控墙已关闭' : '本模块温控墙已打开');
+        if (after) after(r);
+        setTimeout(refresh, 250);
       } else {
-        var err = r && r.err;
-        toast(err === 'daemon_down' ? '守护进程未运行，无法测试' :
-              err === 'wall_off' ? '请先点顶部状态打开温控墙' :
-              err === 'already_running' ? '已有测试在进行' :
-              err === 'no_test_script' ? '缺少测试脚本，请重装模块' :
-              ('启动失败: ' + (err || '未知错误')));
-        refreshTestStatus();
+        var e = r && r.err;
+        toast(e === 'test_running' ? '烤机测试进行中，结束或停止后再切换温控墙' :
+              ('切换失败' + (e ? ': ' + e : '')));
+        refresh();
       }
     }, function(err){
-      toast('启动失败: ' + (err && err.message ? err.message : '命令错误'));
+      wallBusy = false;
+      toast('切换失败: ' + errText(err));
+      refresh();
     });
-  });
-  $('testStop').addEventListener('click', function(){
-    if (!testRunning) return;
-    var stopBtn = $('testStop');
-    if (stopBtn) { stopBtn.disabled = true; }
-    ctl('test-stop', 8000).then(function(out){
-      refreshButtonStates();
-      testRunning = false;
-      stopTestPolling();
-      updateTestUi();
-      setTimeout(refreshTestStatus, 300);
-    }, function(err){
-      updateTestUi();
-      toast('停止失败: ' + (err && err.message ? err.message : '命令错误'));
-    });
-  });
-  $('copyTest').addEventListener('click', function(){
-    if (testRunning) { toast('测试进行中，结束后再复制结果'); return; }
-    if (!lastTest) { toast('暂无测试结果'); return; }
-    copyText('### test ###\n' + JSON.stringify(lastTest, null, 2),
-             '已复制测试报告', '复制失败，请展开诊断数据手动复制');
-  });
-
-  function chartNum(v, def){
-    v = Number(v);
-    return isFinite(v) ? v : def;
   }
+
+  /* ============ 图表与预测 ============ */
   function chartSamples(st){
     var arr = st && st.samples;
     if (!Array.isArray(arr)) return [];
@@ -1770,7 +1726,7 @@
     return null;
   }
   function chartCurrentWall(){
-    if (dragging) {
+    if (drag.wall) {
       var dw = Number(slider.value);
       if (isFinite(dw) && dw > 0) return dw;
     }
@@ -1795,173 +1751,6 @@
     }
     return 0;
   }
-  function chartSolve3(m, y){
-    var a = [[m[0][0],m[0][1],m[0][2],y[0]],[m[1][0],m[1][1],m[1][2],y[1]],[m[2][0],m[2][1],m[2][2],y[2]]];
-    for (var i = 0; i < 3; i++) {
-      var piv = i;
-      for (var r = i + 1; r < 3; r++) if (Math.abs(a[r][i]) > Math.abs(a[piv][i])) piv = r;
-      if (Math.abs(a[piv][i]) < 1e-12) return null;
-      var tmp = a[i]; a[i] = a[piv]; a[piv] = tmp;
-      for (var r2 = i + 1; r2 < 3; r2++) {
-        var f = a[r2][i] / a[i][i];
-        for (var c = i; c < 4; c++) a[r2][c] -= f * a[i][c];
-      }
-    }
-    var out = [0,0,0];
-    for (var k = 2; k >= 0; k--) {
-      var v = a[k][3];
-      for (var j = k + 1; j < 3; j++) v -= a[k][j] * out[j];
-      out[k] = v / a[k][k];
-    }
-    return out;
-  }
-  function fitPlant(samples, fmax){
-    if (!(fmax > 0)) return null;
-    var rows = [];
-    var prev = null;
-    for (var i = 0; i < samples.length; i++) {
-      var s = samples[i];
-      if (s.load !== 1 || !(s.freq > 0)) { prev = null; continue; }
-      if (prev) {
-        var dt = s.t - prev.t;
-        if (dt >= 0.05 && dt <= 2.0) {
-          var r = ((prev.freq + s.freq) / 2) / fmax;
-          var T = (prev.temp + s.temp) / 2;
-          var dy = (s.temp - prev.temp) / dt;
-          if (isFinite(r) && isFinite(T) && isFinite(dy)) rows.push({r:r, T:T, dy:dy});
-        }
-      }
-      prev = s;
-    }
-    if (rows.length < 4) return null;
-    var sr2=0, srT=0, sr=0, sT2=0, sT=0, sry=0, sTy=0, sy=0, n=rows.length;
-    for (var j = 0; j < rows.length; j++) {
-      var q = rows[j];
-      sr2 += q.r*q.r; srT += q.r*q.T; sr += q.r;
-      sT2 += q.T*q.T; sT += q.T; sry += q.r*q.dy; sTy += q.T*q.dy; sy += q.dy;
-    }
-    var sol = chartSolve3([[sr2,srT,sr],[srT,sT2,sT],[sr,sT,n]], [sry,sTy,sy]);
-    if (sol) {
-      var A=sol[0], B=sol[1], C=sol[2];
-      if (isFinite(A)&&isFinite(B)&&isFinite(C)&&B < -0.001&&B > -1&&A > 0&&A < 80) {
-        var eq1 = -(A + C) / B;
-        var eq0 = -C / B;
-        if (isFinite(eq1) && eq1 > 45 && eq1 < 160 && eq0 > -20 && eq0 < 80) {
-          return {A:A, B:B, C:C};
-        }
-      }
-    }
-    // 回归不稳时，固定热时间常数再拟合 A/C，至少提供稳定的预测方向。
-    var B2 = -0.075;
-    var sr2b=0, srb=0, syb=0, sryb=0;
-    for (var k = 0; k < rows.length; k++) {
-      var w = rows[k], yy = w.dy - B2 * w.T;
-      sr2b += w.r*w.r; srb += w.r; syb += yy; sryb += w.r*yy;
-    }
-    var den = n*sr2b - srb*srb;
-    if (Math.abs(den) < 1e-9) return null;
-    var A2 = (n*sryb - srb*syb) / den;
-    var C2 = (syb - A2*srb) / n;
-    if (!(A2 > 0 && A2 < 80)) return null;
-    var ee = -(A2 + C2) / B2;
-    if (!(isFinite(ee) && ee > 45 && ee < 160)) return null;
-    return {A:A2, B:B2, C:C2};
-  }
-  function buildPrediction(samples, settings, main){
-    if (!samples || samples.length < 4 || !main || !(main.abs > 0)) return null;
-    var load = [];
-    for (var i = 0; i < samples.length; i++) if (samples[i].load === 1) load.push(samples[i]);
-    if (load.length < 4) return null;
-    var start = load[0], endT = load[load.length - 1].t;
-    for (var j = 0; j < samples.length; j++) {
-      if (samples[j].t > start.t && samples[j].load === 0) { endT = samples[j].t; break; }
-    }
-    if (endT - start.t < 1) return null;
-    var model = fitPlant(samples, main.abs);
-    if (!model) return null;
-
-    var wall = settings.wall;
-    var margin = settings.margin;
-    var target = wall - margin;
-    var release = settings.release;
-    var fmin = main.min, ceil = settings.boost ? main.abs : main.ceil;
-    var temp = start.temp;
-    var hardLatch = false;
-    var tf = temp * 1000, slope = 0, bias = 500, applied = null;
-    var A = model.A, B = model.B, C = model.C;
-    var dtMs = 100, step = 0;
-    var predT = [], predF = [];
-
-    function simulatePid(rawC, dt){
-      var wallM = wall * 1000, targetM = target * 1000;
-      var raw = rawC * 1000, t, out, err, pterm, dterm, scale;
-      if (dt > 0) {
-        var nf = (raw > tf) ? (tf + (raw - tf) * 3 / 5) : (tf + (raw - tf) * 7 / 20);
-        var sr = (nf - tf) * 1000 / dt;
-        slope = slope + (Math.max(-100000, Math.min(100000, sr)) - slope) / 2;
-        tf = nf;
-      }
-      t = tf;
-      scale = (50 + settings.strength) / 100;
-      // 硬墙：越墙输出 0 并锁存，直到降到墙下 0.5℃ 才释放；锁存期间正积分逐步回退。
-      if (raw >= wallM) hardLatch = true;
-      else if (hardLatch && raw <= wallM - 500) hardLatch = false;
-      if (hardLatch) {
-        if (bias > 0) bias = Math.floor(bias * 7 / 8);
-        bias = Math.max(-300, Math.min(1000, bias));
-        applied = 0;
-        return 0;
-      }
-      err = targetM - t;
-      if (err > 300 && bias < 0) bias = 0;
-      pterm = Math.max(-600, Math.min(600, err * settings.kp / 1000));
-      dterm = Math.max(-600, Math.min(600, -(slope * settings.kd / 1000)));
-      pterm *= scale;
-      dterm *= scale;
-      var rawOut = bias + pterm + dterm;
-      out = Math.max(0, Math.min(1000, rawOut));
-      if (err > 0) {
-        if (rawOut < 1000) bias += (settings.ki * err / 1000) * dt / 1000;
-      } else if (err < 0) {
-        if (rawOut > 0) bias += (settings.ki * err / 1000) * dt * 65 / 100000;
-      }
-      bias = Math.max(-300, Math.min(1000, bias));
-      if (settings.time > 0 && applied !== null && dt > 0) {
-        out = (applied * settings.time + out * dt) / (settings.time + dt);
-        out = Math.max(0, Math.min(1000, out));
-      }
-      applied = out;
-      return out;
-    }
-    function simulateLegacy(rawC){
-      var pm;
-      if (wall <= release || rawC <= release) pm = 1000;
-      else if (rawC >= wall) pm = 0;
-      else pm = (wall - rawC) / (wall - release) * 1000;
-      if (rawC < wall && settings.strength !== 50) {
-        pm = 1000 - (1000 - pm) * (50 + settings.strength) / 100;
-      }
-      return Math.max(0, Math.min(1000, pm));
-    }
-
-    var maxSteps = Math.ceil((endT - start.t) / (dtMs / 1000));
-    for (var n = 0; n <= maxSteps; n++) {
-      var tSec = start.t + n * dtMs / 1000;
-      var pm = (settings.algo === 'legacy') ? simulateLegacy(temp) : simulatePid(temp, n === 0 ? 100 : dtMs);
-      var freq = fmin + (ceil - fmin) * pm / 1000;
-      var r = freq / main.abs;
-      var dy = A * r + B * temp + C;
-      if (n > 0) {
-        temp = Math.max(0, Math.min(200, temp + dy * (dtMs / 1000)));
-        if (n % 2 === 0 || n === maxSteps) {
-          predT.push([tSec, temp]);
-          predF.push([tSec, freq]);
-        }
-      }
-      step++;
-    }
-    return {temp:predT, freq:predF};
-  }
   function chartPath(points, xfn, yfn){
     if (!points || points.length < 2) return '';
     var a = [];
@@ -1970,6 +1759,15 @@
       a.push(xfn(points[i][0]).toFixed(2) + ',' + yfn(points[i][1]).toFixed(2));
     }
     return a.length >= 2 ? a.join(' ') : '';
+  }
+  function legendItem(cls, text){
+    var s = document.createElement('span');
+    s.className = cls;
+    var i = document.createElement('i');
+    i.setAttribute('aria-hidden', 'true');
+    s.appendChild(i);
+    s.appendChild(document.createTextNode(text));
+    return s;
   }
   function drawTestChart(){
     var svg = $('testChart');
@@ -2040,11 +1838,11 @@
     if (fp) a.push('<polyline points="'+fp+'" class="freq-line"/>');
 
     var pred = null;
-    if (samples.length > 0 && main) {
+    if (samples.length > 0 && main && Sim) {
       var rel = Number(lastData && lastData.release);
       if (!isFinite(rel)) rel = wall - 10;
       if (rel >= wall) rel = Math.max(40, wall - 10);
-      pred = buildPrediction(samples, {
+      pred = Sim.buildPrediction(samples, {
         wall:wall, margin:margin, release:rel, strength:strength, time:timeMs, kp:kp, ki:ki, kd:kd,
         algo:algo, boost:boostOn
       }, main);
@@ -2055,49 +1853,348 @@
       if (ptp) a.push('<polyline points="'+ptp+'" class="pred-temp"/>');
       if (pfp) a.push('<polyline points="'+pfp+'" class="pred-freq"/>');
     }
+    // 这里只拼接数值坐标与固定文案，不含任何外部文本。
     svg.innerHTML = a.join('');
     var empty = $('testChartEmpty');
     if (empty) empty.classList.toggle('show', samples.length === 0);
     var lg = $('testChartLegend');
     if (lg) {
-      lg.innerHTML = '<span class="lg-temp"><i></i>温度</span>' +
-        '<span class="lg-freq"><i></i>主频</span>' +
-        '<span class="lg-wall"><i></i>模块墙</span>' +
-        (showTestWall ? '<span class="lg-wall"><i></i>测试墙</span>' : '') +
-        '<span class="lg-trip"><i></i>内核 trip（只读）</span>' +
-        (pred ? '<span class="lg-pred"><i></i>预测（当前参数）</span>' : '');
+      while (lg.firstChild) lg.removeChild(lg.firstChild);
+      lg.appendChild(legendItem('lg-temp', '温度'));
+      lg.appendChild(legendItem('lg-freq', '主频'));
+      lg.appendChild(legendItem('lg-wall', '模块墙'));
+      if (showTestWall) lg.appendChild(legendItem('lg-wall', '测试墙'));
+      lg.appendChild(legendItem('lg-trip', '内核 trip（只读）'));
+      if (pred) lg.appendChild(legendItem('lg-pred', '预测（当前参数）'));
     }
   }
 
+  /* ============ 测试状态渲染 ============ */
+  function phaseLabel(p){
+    if (p === 'heating') return '加热中';
+    if (p === 'holding') return '已越墙 · 观察降频';
+    if (p === 'recovering') return '已停载 · 观察回墙';
+    if (p === 'starting') return '准备中';
+    if (p === 'done') return '收尾';
+    return p ? String(p) : '准备中';
+  }
+  function verdictLabel(v){
+    if (v === 'pass') return '通过';
+    if (v === 'warn') return '注意';
+    if (v === 'fail') return '失败';
+    if (v === 'inconclusive') return '无法判断';
+    if (v === 'error') return '错误';
+    if (v === 'cancelled') return '已停止';
+    if (v === 'incomplete') return '未完成（已保留数据）';
+    return '未测试';
+  }
+  var VERDICT_CLASSES = {pass:1, warn:1, fail:1, error:1, inconclusive:1, cancelled:1, incomplete:1};
+
+  function renderTestLive(st){
+    if (!st) return;
+    lastTest = null;
+    lastLiveTest = st;
+    var live = $('testLive');
+    if (live) live.classList.add('show');
+    var res = $('testResult');
+    if (res) res.classList.remove('show');
+    var ph = $('testPhase');
+    if (ph) ph.textContent = phaseLabel(st.phase);
+    var el = Number(st.elapsed_ms);
+    var te = $('testElapsed');
+    if (te) te.textContent = isFinite(el) ? (el / 1000).toFixed(1) + 's' : '';
+    var tt = $('testTemp');
+    if (tt) tt.textContent = (st.temp_c === null || st.temp_c === undefined) ? '--' : String(st.temp_c);
+    var meta = '峰值 ' + (hasVal(st.peak_c) ? st.peak_c : '--') + '℃ · 墙 ' + (hasVal(st.wall) ? st.wall : '--') + '℃';
+    if (Number(st.crossed) === 1) meta += ' · 已越墙';
+    if (Number(st.control_ms) >= 0) meta += ' · 降频 ' + st.control_ms + 'ms';
+    if (Number(st.recover_ms) >= 0) meta += ' · 回墙 ' + st.recover_ms + 'ms';
+    if (Number(st.wall_reduced) === 1) meta += ' · 测试墙临时 70℃';
+    if (Number(st.boost_ok) === 1) meta += ' · 自动提速生效';
+    var tm = $('testMeta');
+    if (tm) tm.textContent = meta;
+    var pct = Math.min(100, Math.round((isFinite(el) ? el : 0) / 15000 * 100));
+    var bar = $('testBar');
+    if (bar) bar.style.width = pct + '%';
+    drawTestChart();
+    updateTestUi();
+  }
+  function renderTestResult(st){
+    if (!st) return;
+    lastTest = st;
+    lastLiveTest = null;
+    var live = $('testLive');
+    if (live) live.classList.remove('show');
+    var box = $('testResult');
+    if (!box) return;
+    var verdict = String(st.verdict || 'error');
+    var metrics = [];
+    if (hasVal(st.peak_c)) metrics.push(['峰值', st.peak_c + '℃']);
+    if (hasVal(st.wall)) metrics.push(['温度墙', st.wall + '℃']);
+    if (Number(st.wall_reduced) === 1 && hasVal(st.original_wall)) metrics.push(['原温度墙', st.original_wall + '℃']);
+    metrics.push(['越墙', Number(st.crossed) ? '是' : '否']);
+    metrics.push(['控制响应', fmtMs(st.control_ms)]);
+    metrics.push(['回墙（带载）', fmtMs(st.recover_ms)]);
+    if (hasVal(st.freq_release_ms)) metrics.push(['频率释放', fmtMs(st.freq_release_ms)]);
+    if (Number(st.recover_after_stop_ms) >= 0) metrics.push(['回墙（停载后）', fmtMs(st.recover_after_stop_ms)]);
+    metrics.push(['控制方式', '独立测试墙（不调用 PID）']);
+    if (hasVal(st.boost_ok)) {
+      var boostText = Number(st.boost_ok) ? '生效' :
+        (st.boost_reason === 'test_wall' ? '测试墙降频生效' :
+         (st.boost_reason === 'governor_locked' ? 'governor 被锁定' :
+          (st.boost_reason === 'system_limit' ? '被系统限制' : '未生效')));
+      metrics.push(['自动提速', boostText]);
+    }
+    if (Number(st.wall_reduced) === 1) metrics.push(['测试墙', '临时 70℃']);
+    if (hasVal(st.cores) && Number(st.cores) > 0) metrics.push(['负载核数', String(st.cores)]);
+    if (hasVal(st.sample_count) && Number(st.sample_count) > 0) metrics.push(['采样数', String(st.sample_count)]);
+    if (Number(st.complete) === 0) metrics.push(['完整', '否（中断）']);
+    if (hasVal(st.elapsed_ms)) metrics.push(['耗时', (Number(st.elapsed_ms) / 1000).toFixed(1) + 's']);
+
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var badge = document.createElement('div');
+    badge.className = 'test-verdict ' + (VERDICT_CLASSES[verdict] ? verdict : 'inconclusive');
+    badge.textContent = verdictLabel(verdict);
+    box.appendChild(badge);
+    var reason = document.createElement('div');
+    reason.className = 'test-reason';
+    reason.textContent = st.reason ? String(st.reason) : '';
+    box.appendChild(reason);
+    if (st.advice) {
+      var adv = document.createElement('div');
+      adv.className = 'test-advice';
+      adv.textContent = String(st.advice);
+      box.appendChild(adv);
+    }
+    var grid = document.createElement('div');
+    grid.className = 'test-metrics';
+    for (var i = 0; i < metrics.length; i++) {
+      var m = document.createElement('div');
+      m.className = 'test-metric';
+      var k = document.createElement('div');
+      k.className = 'k';
+      k.textContent = String(metrics[i][0]);
+      var v = document.createElement('div');
+      v.className = 'v';
+      v.textContent = String(metrics[i][1]);
+      m.appendChild(k);
+      m.appendChild(v);
+      grid.appendChild(m);
+    }
+    box.appendChild(grid);
+    box.classList.add('show');
+    drawTestChart();
+    updateTestUi();
+  }
+
+  /* ============ 测试轮询（代际令牌，结束后彻底停止） ============ */
+  function stopTestPolling(){
+    testPollGen++;
+    if (testPollTimer) { clearTimeout(testPollTimer); testPollTimer = null; }
+  }
+  function scheduleTestPoll(gen, ms){
+    if (gen !== testPollGen) return;
+    testPollTimer = setTimeout(function(){
+      testPollTimer = null;
+      pollTest(gen);
+    }, ms);
+  }
+  function startTestPoll(){
+    stopTestPolling();
+    var gen = testPollGen;
+    scheduleTestPoll(gen, 500);
+  }
+  function pollTest(gen){
+    if (gen !== testPollGen || !testRunning) return;
+    ctl('test-status', 8000).then(function(out){
+      if (gen !== testPollGen || !testRunning) return;
+      var st = parseJson(out);
+      if (!st) {
+        testPollFails++;
+        if (testPollFails < 5) scheduleTestPoll(gen, 500);
+        else { testRunning = false; stopTestPolling(); updateTestUi(); toast('测试状态读取失败'); }
+        return;
+      }
+      testPollFails = 0;
+      if (st.running) {
+        renderTestLive(st);
+        scheduleTestPoll(gen, 500);
+      } else {
+        testRunning = false;
+        stopTestPolling();
+        updateTestUi();
+        if (st.verdict && st.verdict !== 'none') renderTestResult(st);
+        else clearTestViews();
+      }
+    }, function(err){
+      if (gen !== testPollGen || !testRunning) return;
+      testPollFails++;
+      if (testPollFails < 5) scheduleTestPoll(gen, 500);
+      else { testRunning = false; stopTestPolling(); updateTestUi(); toast('测试状态读取失败'); }
+    });
+  }
+  function clearTestViews(){
+    lastTest = null;
+    lastLiveTest = null;
+    var live = $('testLive');
+    if (live) live.classList.remove('show');
+    var res = $('testResult');
+    if (res) res.classList.remove('show');
+    var bar = $('testBar');
+    if (bar) bar.style.width = '0%';
+    drawTestChart();
+  }
+  function refreshTestStatus(){
+    if (testStatusLoading || testRunning) return;
+    testStatusLoading = true;
+    ctl('test-status', 8000).then(function(out){
+      testStatusLoading = false;
+      var st = parseJson(out);
+      if (!st) return;
+      if (st.running) {
+        testRunning = true;
+        testPollFails = 0;
+        updateTestUi();
+        renderTestLive(st);
+        startTestPoll();
+      } else {
+        testRunning = false;
+        stopTestPolling();
+        updateTestUi();
+        if (st.verdict && st.verdict !== 'none') renderTestResult(st);
+        else clearTestViews();
+      }
+    }, function(err){
+      testStatusLoading = false;
+    });
+  }
+
+  /* ============ 按钮可用状态 ============ */
+  function setDisabled(id, val){
+    var el = $(id);
+    if (el) el.disabled = !!val;
+  }
+  function updateTestUi(){ updateButtonStates(); }
+  function refreshButtonStates(){ updateButtonStates(); }
+  function updateButtonStates(){
+    var busy = anyBusy();
+    var backendBlocked = !!lastData && (!lastData.daemon || !lastData.sensor || Number(lastData.sensor) === 0);
+    var notReady = !lastData || testRunning || wallOff || manualNeeded || backendBlocked;
+    var govLocked = !!(lastData && Number(lastData.governor_locked) === 1);
+    var pidLocked = (algo !== 'pid');
+
+    var tb = $('testBtn');
+    if (tb) {
+      tb.textContent = testRunning ? '测试中…' : '开始测试';
+      tb.disabled = notReady || busy;
+    }
+    var stopBtn = $('testStop');
+    if (stopBtn) {
+      stopBtn.style.display = testRunning ? '' : 'none';
+      stopBtn.disabled = !testRunning || testStopBusy;
+    }
+
+    var bs = $('boostSwitch');
+    if (bs) {
+      var bsDisabled = testRunning || notReady || busy;
+      bs.disabled = bsDisabled;
+      bs.setAttribute('aria-disabled', bsDisabled ? 'true' : 'false');
+      var hint = '';
+      if (wallOff) hint = '温控墙已关闭：关闭墙与高性能模式互斥，关闭期间不能开启；重新打开温控墙后再按需开启。';
+      else if (manualNeeded) hint = '安全模式（待手动启用）下不能开启高性能模式。';
+      else if (testRunning) hint = '烤机测试进行中，结束后再修改高性能模式。';
+      else if (backendBlocked) hint = '守护进程或温度读数不可用，暂不能修改高性能模式。';
+      var bh = $('boostHint');
+      if (bh) { bh.textContent = hint; bh.classList.toggle('show', !!hint); }
+      bs.title = hint || '高性能模式：请求上限提高到硬件最高 100%';
+    }
+    setDisabled('stateBadge', wallBusy || testRunning || !lastData);
+    setDisabled('manualEnableBtn', wallBusy || testRunning || !lastData);
+    setDisabled('applyBtn', applying || testRunning || !lastData || wallBusy ||
+      (lastAppliedWall !== null && Math.round(Number(slider.value)) === Math.round(Number(lastAppliedWall))));
+    setDisabled('intervalSlider', testRunning || busy);
+    setDisabled('intervalInput', testRunning || busy);
+    setDisabled('autoGovSwitch', testRunning || busy || !lastData);
+    setDisabled('repairGovBtn', !govLocked || testRunning || busy);
+    setDisabled('copyTest', testRunning || !lastTest);
+    setDisabled('refreshDiag', !!diagBusy || testRunning);
+    var db = $('diagBox');
+    setDisabled('copyDiag', !!diagBusy || !db || !db.value || db.value === '生成中…' || db.value === '展开后生成…');
+    setDisabled('updateCheckBtn', updateBusy);
+    setDisabled('updateDownloadBtn', updateBusy || updateDownloaded || !updateState ||
+      Number(updateState.available) !== 1 || updateState.status !== 'available');
+
+    // legacy：高级设置整体 inert（键盘不可达）+ 控件 disabled；PID 仍可调整。
+    setDisabled('targetSlider', pidLocked || testRunning || busy);
+    setDisabled('kpSlider', pidLocked || testRunning || busy);
+    setDisabled('kiSlider', pidLocked || testRunning || busy);
+    setDisabled('kdSlider', pidLocked || testRunning || busy);
+    setDisabled('strengthSlider', pidLocked || testRunning || busy);
+    setDisabled('timeSlider', pidLocked || testRunning || busy);
+    setDisabled('resetPid', pidLocked || testRunning || busy);
+
+    var ab = $('algoSeg').getElementsByTagName('button');
+    for (var i = 0; i < ab.length; i++) ab[i].disabled = testRunning || busy;
+
+    var live = $('testLive');
+    if (live && testRunning) live.classList.add('show');
+    var pidDetails = $('pidDetails');
+    if (pidDetails) pidDetails.classList.toggle('disabled', pidLocked || testRunning || busy);
+    var md = $('manualDetails');
+    if (md) md.style.pointerEvents = busy ? 'none' : '';
+  }
+
+  /* ============ 渲染 ============ */
   function renderZones(d){
-    var zones = d.zones || [];
-    var html = '';
+    var zones = (d && Array.isArray(d.zones)) ? d.zones : [];
+    var box = $('zones');
+    if (!box) return;
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var wall = Number(d && d.wall);
     for (var i = 0; i < zones.length; i++) {
-      var z = zones[i];
-      var hot = '';
-      if (Number(z.temp) >= Number(d.wall)) hot = ' hot';
-      html += '<div class="zone' + hot + '"><div class="zt">' + esc(z.type) +
-              '</div><div class="zv">' + esc(z.temp) + '℃</div></div>';
+      var z = zones[i] || {};
+      var cell = document.createElement('div');
+      cell.className = 'zone' + ((Number(z.temp) >= wall) ? ' hot' : '');
+      var zt = document.createElement('div');
+      zt.className = 'zt';
+      zt.textContent = z.type === null || z.type === undefined ? '' : String(z.type);
+      var zv = document.createElement('div');
+      zv.className = 'zv';
+      zv.textContent = (z.temp === null || z.temp === undefined ? '--' : String(z.temp)) + '℃';
+      cell.appendChild(zt);
+      cell.appendChild(zv);
+      box.appendChild(cell);
     }
-    $('zones').innerHTML = html;
-    $('zoneCount').textContent = '(' + zones.length + ')';
+    var zc = $('zoneCount');
+    if (zc) zc.textContent = '(' + zones.length + ')';
   }
-
   function renderAlgo(){
     var bs = $('algoSeg').getElementsByTagName('button');
     for (var i = 0; i < bs.length; i++) {
-      bs[i].classList.toggle('active', bs[i].getAttribute('data-algo') === algo);
+      var on = bs[i].getAttribute('data-algo') === algo;
+      bs[i].classList.toggle('active', on);
+      bs[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
+    var legacy = (algo !== 'pid');
     var pd = $('pidDetails');
     if (pd) {
-      var legacy = (algo !== 'pid');
-      pd.classList.toggle('disabled', legacy);
-      if (legacy) pd.open = false;
+      if (legacy && pd.open) pd.open = false;
+      if ('inert' in pd) pd.inert = legacy;
+      if (legacy) pd.setAttribute('inert', ''); else pd.removeAttribute('inert');
+      pd.setAttribute('aria-disabled', legacy ? 'true' : 'false');
+      var sum = pd.getElementsByTagName('summary')[0];
+      if (sum) {
+        if (legacy) { sum.setAttribute('tabindex', '-1'); sum.setAttribute('aria-disabled', 'true'); }
+        else { sum.removeAttribute('tabindex'); sum.removeAttribute('aria-disabled'); }
+      }
     }
-    var ags = $('autoGovSwitch');
-    if (ags) ags.disabled = testRunning || wallBusy || govBusy || autoGovBusy;
+    var wpn = $('wallPidNote');
+    if (wpn) {
+      wpn.textContent = legacy
+        ? '当前为旧版线性算法：目标温度与 PID 增益不生效，高级设置已禁用；切回 PID 后可调整。'
+        : 'PID 控制目标与增益在下方“高级设置”中调整。';
+    }
   }
-
   function cpuLabel(cpus){
     var parts = String(cpus || '').replace(/[^0-9 ]/g, ' ').split(/\s+/);
     var nums = [];
@@ -2110,73 +2207,94 @@
       if (nums[j] !== nums[j - 1] + 1) { contiguous = false; break; }
     }
     if (contiguous && nums.length > 1) return 'CPU ' + nums[0] + '–' + nums[nums.length - 1];
-    if (contiguous && nums.length === 1) return 'CPU ' + nums[0];
+    if (contiguous) return 'CPU ' + nums[0];
     return 'CPU ' + nums.join(',');
   }
-
+  function freqCell(k, v, m){
+    var cell = document.createElement('div');
+    cell.className = 'freq-cell';
+    var a = document.createElement('div'); a.className = 'k'; a.textContent = k;
+    var b = document.createElement('div'); b.className = 'v'; b.textContent = v;
+    var c = document.createElement('div'); c.className = 'm'; c.textContent = m;
+    cell.appendChild(a); cell.appendChild(b); cell.appendChild(c);
+    return cell;
+  }
   function renderClusters(clusters){
-    var html = '';
+    var box = $('freqRow');
+    if (!box) return;
+    while (box.firstChild) box.removeChild(box.firstChild);
     clusters = clusters || [];
+    if (!clusters.length) {
+      box.appendChild(freqCell('CPU 集群', '--', '未发现 cpufreq policy'));
+      return;
+    }
     for (var i = 0; i < clusters.length; i++) {
-      var c = clusters[i];
+      var c = clusters[i] || {};
       var line = '上限 ' + fmtFreq(c.max);
       if (Number(c.ceil) !== Number(c.max)) line += ' · 请求 ' + fmtFreq(c.ceil);
-      html += '<div class="freq-cell"><div class="k">' + esc(cpuLabel(c.cpus)) +
-              '</div><div class="v">' + esc(fmtFreq(c.cur)) +
-              '</div><div class="m">' + esc(line) + '</div></div>';
+      box.appendChild(freqCell(cpuLabel(c.cpus), fmtFreq(c.cur), line));
     }
-    if (!html) html = '<div class="freq-cell"><div class="k">CPU 集群</div><div class="v">--</div><div class="m">未发现 cpufreq policy</div></div>';
-    $('freqRow').innerHTML = html;
   }
 
   function render(d){
-    if (!d) return;
+    if (!d || typeof d !== 'object') return;
     lastData = d;
-    try {
     algo = (d.algo === 'legacy') ? 'legacy' : 'pid';
-    margin = Number(d.margin);
-    if (!isFinite(margin) || margin < 1) margin = DEFAULT_MARGIN;
-    targetC = Number(d.target);
-    if (!isFinite(targetC)) targetC = (Number(d.wall) || 95) - margin;
+    var dw = Number(d.wall);
+    if (!isFinite(dw) || dw <= 0) dw = 95;
+    if (!drag.pid) {
+      var mg = Number(d.margin);
+      if (!isFinite(mg) || mg < 1) mg = DEFAULT_MARGIN;
+      margin = mg;
+      targetC = Number(d.target);
+      if (!isFinite(targetC)) targetC = Math.max(40, dw - margin);
+    }
     wallOff = (Number(d.wall_off) === 1);
     var offReason = d.off_reason ? String(d.off_reason) : '';
     var userDisabled = (Number(d.user_off) === 1) || (offReason === 'user');
     manualNeeded = (d.state === 'manual') || (wallOff && Number(d.manual_enabled) !== 1 && !userDisabled);
-    preflightSafe = !d.preflight || Number(d.preflight.safe) !== 0;
     preflightReason = (d.preflight && d.preflight.reason) ? String(d.preflight.reason) : 'unknown';
     startupLoop = Number(d.startup_loop) === 1;
+
     if (!boostBusy) {
-      boostOn = (Number(d.boost) === 1);
-      var _bs = $('boostSwitch');
-      if (_bs) _bs.checked = boostOn;
+      var bstat = (Number(d.boost) === 1);
+      if (wallOff) bstat = false;
+      setBoostUi(bstat);
     }
     if (!autoGovBusy) {
       autoGovOn = (d.auto_gov === undefined) ? true : (Number(d.auto_gov) === 1);
-      var _ags = $('autoGovSwitch');
-      if (_ags) _ags.checked = autoGovOn;
+      if (autoGovSwitch) autoGovSwitch.checked = autoGovOn;
     }
-    $('boostWarn').classList.toggle('show', boostOn && !wallOff);
     renderAlgo();
 
-    var mn = Number(d.wall_min);
-    var mx = Number(d.wall_max);
+    var mn = Number(d.wall_min), mx = Number(d.wall_max);
     if (isFinite(mn) && mn > 0) wallMin = Math.round(mn);
     if (isFinite(mx) && mx > wallMin) wallMax = Math.round(mx);
-    if (Number(slider.min) !== wallMin) slider.min = String(wallMin);
-    if (Number(slider.max) !== wallMax) slider.max = String(wallMax);
-    if (lastAppliedWall === null || dragging) { var _cw = Number(d.wall); if (isFinite(_cw) && _cw > 0) lastAppliedWall = _cw; }
+    if (slider) {
+      if (Number(slider.min) !== wallMin) slider.min = String(wallMin);
+      if (Number(slider.max) !== wallMax) slider.max = String(wallMax);
+    }
+    if (lastAppliedWall === null || drag.wall) {
+      var cw = Number(d.wall);
+      if (isFinite(cw) && cw > 0) lastAppliedWall = cw;
+    }
 
     var sensor = Number(d.sensor) !== 0;
-    var t = Number(d.cpu_temp) || 0;
-    $('cpuTemp').textContent = sensor ? String(t) : '--';
+    var temp = Number(d.cpu_temp) || 0;
+    var ct = $('cpuTemp');
+    if (ct) ct.textContent = sensor ? String(temp) : '--';
 
     var badge = $('stateBadge');
-    var badgeState = manualNeeded ? 'unknown' : (wallOff ? 'off' : (sensor ? (d.state || 'released') : 'unknown'));
-    badge.className = 'badge' + (badgeState && badgeState !== 'unknown' ? ' ' + badgeState : ' unknown');
-    badge.textContent = manualNeeded ? '待手动启用' : (wallOff ? '已关闭' : (sensor ? stateLabel(d.state) : '无数据'));
-    // badge disabled state is applied by updateButtonStates()
-    badge.title = manualNeeded ? '已查看诊断后，点击手动启用本模块温控墙' : (wallOff ? '点击重新打开本模块温控墙' : '点击关闭本模块温控墙');
-    badge.setAttribute('aria-label', badge.title);
+    if (badge) {
+      var stateMap = {released:1, moderate:1, throttling:1, off:1};
+      var bstate = manualNeeded ? 'manual' : (wallOff ? 'off' : (sensor ? String(d.state || 'released') : 'unknown'));
+      var bcls = 'badge ' + (stateMap[bstate] ? bstate : 'unknown');
+      if (manualNeeded) bcls = 'badge unknown';
+      badge.className = bcls;
+      badge.textContent = manualNeeded ? '待手动启用' : (wallOff ? '已关闭' : (sensor ? stateLabel(d.state) : '无数据'));
+      badge.title = manualNeeded ? '已查看诊断后，点击手动启用本模块温控墙' : (wallOff ? '点击重新打开本模块温控墙' : '点击关闭本模块温控墙');
+      badge.setAttribute('aria-label', badge.title);
+    }
 
     var manualNote = $('manualNote');
     if (manualNote) {
@@ -2190,9 +2308,12 @@
         if (pf.unexpected_limiters) details.push('未预料的限频逻辑：' + pf.unexpected_limiters);
         if (pf.warnings) details.push('预检提示：' + pf.warnings);
         if (pf.detail) details.push('预检详情：' + pf.detail);
-        $('manualDetailsText').textContent = details.length ? details.join('\n') : '（开机预检没有记录到更具体的未预料项）';
-        $('manualNoteText').textContent = '开机只读预检发现未预料的温控逻辑或外部频率限制：为安全起见，本模块尚未启用温度墙。请先展开并复制“诊断数据（复制给开发者）”，确认后再手动启用。';
-        $('manualNoteReason').textContent = '预检原因：' + preflightReason +
+        var mdt = $('manualDetailsText');
+        if (mdt) mdt.textContent = details.length ? details.join('\n') : '（开机预检没有记录到更具体的未预料项）';
+        var mnt = $('manualNoteText');
+        if (mnt) mnt.textContent = '开机只读预检发现未预料的温控逻辑或外部频率限制：为安全起见，本模块尚未启用温度墙。请先展开并复制“诊断数据（复制给开发者）”，确认后再手动启用。';
+        var mnr = $('manualNoteReason');
+        if (mnr) mnr.textContent = '预检原因：' + preflightReason +
           (d.preflight && d.preflight.detail ? ' · ' + String(d.preflight.detail) : '') +
           (startupLoop ? ' · 检测到守护启动循环保护' : '') +
           (Number(d.external_thermal) === 1 ? ' · 发现外部温控进程' : '') +
@@ -2213,31 +2334,36 @@
       msg = '看门狗未运行：守护异常退出后不会自动重启，建议重启。';
     }
     var warn = $('warnBar');
-    warn.textContent = msg;
-    warn.classList.toggle('show', !!msg);
+    if (warn) {
+      warn.textContent = msg;
+      warn.classList.toggle('show', !!msg);
+    }
 
     var govLocked = Number(d.governor_locked) === 1;
     var govWarn = $('governorWarn');
     if (govWarn) govWarn.classList.toggle('show', govLocked);
     if (govLocked) {
-      var _gl = (d.preflight && d.preflight.unexpected_limiters) ? String(d.preflight.unexpected_limiters) : '';
-      var _gh = (_gl.indexOf('uperf') >= 0) ?
+      var gl = (d.preflight && d.preflight.unexpected_limiters) ? String(d.preflight.unexpected_limiters) : '';
+      var gh = (gl.indexOf('uperf') >= 0) ?
         '检测到 uperf 模块目录已启用（不等于 uperf 正在运行，也不代表它正在使用 powersave 模式）：请检查 uperf/Scene 的当前模式，或切换/停用它。' :
         '请检查其他性能模块或系统省电模式。';
-      if (autoGovOn) _gh = '自动修复已开启：守护会在检测到 powersave 时尝试恢复，最多 3 次。' + _gh;
-      $('governorWarnText').textContent = '检测到 CPU governor 为 ' + (d.governor || 'powersave') +
+      if (autoGovOn) gh = '自动修复已开启：守护会在检测到 powersave 时尝试恢复，最多 3 次。' + gh;
+      var gwt = $('governorWarnText');
+      if (gwt) gwt.textContent = '检测到 CPU governor 为 ' + (d.governor || 'powersave') +
         '，CPU 被锁在最低频。这通常来自其他性能模块的 powersave 模式或系统省电模式，' +
-        '不是本模块的温度墙。' + _gh;
+        '不是本模块的温度墙。' + gh;
     }
 
-    var clusters = d.clusters || [];
+    var clusters = Array.isArray(d.clusters) ? d.clusters : [];
     renderClusters(clusters);
     var maxList = [];
     for (var mi = 0; mi < clusters.length; mi++) {
       if (Number(clusters[mi].abs_max) > 0) maxList.push(fmtFreq(clusters[mi].abs_max));
     }
-    $('boostDesc').textContent = '常规各集群上限为硬件最高 90%' +
-      (maxList.length ? '（硬件最高 ' + maxList.join(' / ') + '）' : '') + '；开启高性能模式提高到 100%，温度墙继续生效';
+    var bd = $('boostDesc');
+    if (bd) bd.textContent = '常规各集群上限为硬件最高 90%' +
+      (maxList.length ? '（硬件最高 ' + maxList.join(' / ') + '）' : '') +
+      '；开启高性能模式提高到 100%，温度墙继续生效';
 
     var sysNote = '';
     if (manualNeeded) {
@@ -2266,51 +2392,50 @@
     if (preflightReason === 'ok_fallback') {
       sysNote = '预检使用了最小回退（完整预检失败，详情见诊断里的 preflight.stderr）；' + (sysNote || '');
     }
-    $('sysNote').textContent = sysNote;
+    var sn = $('sysNote');
+    if (sn) sn.textContent = sysNote;
 
     var im = Number(d.interval_ms);
     if (!isFinite(im)) im = (Number(d.interval) || 1) * 1000;
     savedInterval = im;
-    if (!intervalBusy && !intervalFocused && !interacting) updateIntervalUi(im, true);
-    if (!pidBusy && !interacting) {
-      margin = Number(d.margin);
-      if (!isFinite(margin) || margin < 1) margin = DEFAULT_MARGIN;
-      targetC = Number(d.target);
-      if (!isFinite(targetC)) targetC = (Number(d.wall) || 95) - margin;
-      kp = Number(d.kp); if (!isFinite(kp)) kp = 180;
-      ki = Number(d.ki); if (!isFinite(ki)) ki = 25;
-      kd = Number(d.kd); if (!isFinite(kd)) kd = 150;
-      strength = Number(d.strength); if (!isFinite(strength)) strength = 35;
-      timeMs = Number(d.time_ms); if (!isFinite(timeMs)) timeMs = 250;
+    if (!intervalBusy && !interactingNow()) updateIntervalUi(im, true);
+
+    if (!pidBusy && !interactingNow()) {
+      var kv;
+      kv = Number(d.kp); kp = isFinite(kv) ? kv : 180;
+      kv = Number(d.ki); ki = isFinite(kv) ? kv : 25;
+      kv = Number(d.kd); kd = isFinite(kv) ? kv : 150;
+      kv = Number(d.strength); strength = isFinite(kv) ? kv : 35;
+      kv = Number(d.time_ms); timeMs = isFinite(kv) ? kv : 250;
       syncPidUi();
       savePidUi();
     }
-
-    if (!dragging && !interacting) {
-      updateSliderUi(d.wall, d.release);
-    }
+    if (!interactingNow()) updateSliderUi(d.wall, d.release);
 
     var dev = d.device || {};
     var bits = [];
-    if (dev.model && dev.model !== 'unknown') bits.push(dev.model);
-    if (dev.soc && dev.soc !== 'unknown') bits.push(dev.soc);
-    var subtitle = bits.length ? bits.join(' · ') : '欧加真 · userspace 温控';
-    $('subtitle').textContent = subtitle;
-    var _vt = $('versionTag');
-    if (_vt) {
+    if (dev.model && dev.model !== 'unknown') bits.push(String(dev.model));
+    if (dev.soc && dev.soc !== 'unknown') bits.push(String(dev.soc));
+    var sub = $('subtitle');
+    if (sub) sub.textContent = bits.length ? bits.join(' · ') : '欧加真 · userspace 温控';
+
+    var vt = $('versionTag');
+    if (vt) {
       if (d.version && d.version !== 'unknown') {
         var vs = String(d.version);
-        _vt.textContent = (vs.charAt(0) === 'v' ? vs : 'v' + vs);
-      } else { _vt.textContent = ''; }
+        vt.textContent = (vs.charAt(0) === 'v' ? vs : 'v' + vs);
+      } else { vt.textContent = ''; }
     }
 
-    if ($('zonesDetails').open) {
-      renderZones(d);
-    } else {
-      $('zoneCount').textContent = '(' + ((d.zones && d.zones.length) || 0) + ')';
+    var zd = $('zonesDetails');
+    if (zd && zd.open) renderZones(d);
+    else {
+      var zc = $('zoneCount');
+      if (zc) zc.textContent = '(' + ((d.zones && d.zones.length) || 0) + ')';
     }
 
-    $('footNote').textContent = '更新于 ' + new Date().toLocaleTimeString() +
+    var fn = $('footNote');
+    if (fn) fn.textContent = '更新于 ' + new Date().toLocaleTimeString() +
       ' · 守护 ' + (d.daemon ? '运行中' : '未运行') +
       ' · 看门狗 ' + (d.watchdog ? '运行中' : '未运行');
     var uv = $('updateVer');
@@ -2318,139 +2443,481 @@
     updateTestUi();
     drawTestChart();
     refreshButtonStates();
-    } catch(e) { try { refreshButtonStates(); } catch(_e) {} throw e; }
   }
 
-  $('zonesDetails').addEventListener('toggle', function(){
-    if ($('zonesDetails').open && lastData) renderZones(lastData);
-  });
-
-  var refreshing = false;
+  /* ============ 状态轮询（请求序号丢弃过期响应） ============ */
   function refresh(){
-    if (refreshing) return;
-    refreshing = true;
+    var seq = ++refreshSeq;
     ctl('status', 8000).then(function(out){
-      refreshing = false;
-      if (!out) {
-        refreshFail();
-        return;
-      }
-      try {
-        var d = JSON.parse(String(out).trim());
-        fails = 0;
-        var eb = $('errbox');
-        eb.style.display = 'none';
-        eb.textContent = '';
-        render(d);
-      } catch(e) {
-        refreshFail();
-      }
+      if (seq < refreshApplied) return;
+      refreshApplied = seq;
+      if (!out || !String(out).trim()) { refreshFail(); return; }
+      var d = parseJson(out);
+      if (!d || typeof d !== 'object') { refreshFail(); return; }
+      fails = 0;
+      clearError();
+      try { render(d); }
+      catch(e) { refreshFail(); showError('页面渲染异常：' + errText(e)); }
     }, function(err){
-      refreshing = false;
+      if (seq < refreshApplied) return;
+      refreshApplied = seq;
       refreshFail();
     });
   }
   function refreshFail(){
     fails++;
     refreshButtonStates();
-    if (fails >= 3) {
-      var eb = $('errbox');
-      eb.style.display = 'block';
-      eb.textContent = '读取状态失败：请确认模块已启用并有 root 权限；可展开“诊断数据”查看日志。';
+    if (fails >= 3) showError('读取状态失败：请确认模块已启用并有 root 权限；可展开“诊断数据”查看日志。');
+  }
+  function refreshTick(){
+    if (document.hidden) return;
+    if (interactingNow()) return;
+    refresh();
+    // 若守护状态显示正在烤机（test_boost / test_wall 标记），而页面尚未进入测试
+    // 轮询（例如测试由 shell 启动），则补一次 test-status 以接管显示。
+    if (!testRunning && !testStatusLoading && !testBusy && lastData &&
+        (Number(lastData.test_boost) === 1 || Number(lastData.test_wall) > 0)) {
+      refreshTestStatus();
     }
   }
 
-  var diag = $('diagDetails');
+  /* ============ 事件绑定 ============ */
+  function bindRangeDrag(el, onStart, onEnd){
+    if (!el) return;
+    function start(){ if (onStart) onStart(); }
+    function end(){ if (onEnd) onEnd(); }
+    el.addEventListener('pointerdown', start);
+    el.addEventListener('touchstart', start, {passive:true});
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('blur', end);
+  }
+
+  if (slider) {
+    bindRangeDrag(slider, function(){ drag.wall = true; }, function(){ drag.wall = false; refreshButtonStates(); });
+    slider.addEventListener('input', function(){
+      drag.wall = true;
+      updateSliderUi(slider.value);
+      refreshButtonStates();
+      drawTestChart();
+    });
+    slider.addEventListener('change', function(){
+      drag.wall = false;
+      refreshButtonStates();
+      if (!testRunning && !anyBusy()) applyWall(Number(slider.value));
+    });
+  }
+  var applyBtn = $('applyBtn');
+  if (applyBtn) applyBtn.addEventListener('click', function(){
+    if (lastAppliedWall !== null && Math.round(Number(slider.value)) === Math.round(Number(lastAppliedWall))) {
+      toast('温度墙未改变');
+      return;
+    }
+    applyWall(Number(slider.value));
+  });
+
+  if (intervalSlider) {
+    bindRangeDrag(intervalSlider, function(){ drag.interval = true; }, function(){ drag.interval = false; });
+    intervalSlider.addEventListener('input', function(){
+      drag.interval = true;
+      updateIntervalUi(intervalSlider.value, true);
+    });
+    intervalSlider.addEventListener('change', function(){
+      drag.interval = false;
+      if (!testRunning && !anyBusy()) applyInterval(Number(intervalSlider.value));
+    });
+  }
+  if (intervalInput) {
+    intervalInput.addEventListener('focus', function(){
+      intervalFocused = true;
+      drag.interval = true;
+    });
+    intervalInput.addEventListener('input', function(){
+      if (intervalInput.value === '') return;
+      var iv = Number(intervalInput.value);
+      if (!isFinite(iv)) return;
+      updateIntervalUi(iv, false);
+    });
+    intervalInput.addEventListener('change', function(){
+      if (intervalInput.value === '' || !isFinite(Number(intervalInput.value))) {
+        updateIntervalUi(savedInterval, true);
+        return;
+      }
+      if (!testRunning && !anyBusy()) applyInterval(Number(intervalInput.value));
+    });
+    intervalInput.addEventListener('blur', function(){
+      intervalFocused = false;
+      drag.interval = false;
+      var iv = Number(intervalInput.value);
+      if (!isFinite(iv) || intervalInput.value === '') updateIntervalUi(savedInterval, true);
+      else updateIntervalUi(iv, true);
+    });
+    intervalInput.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        intervalInput.blur();
+      }
+    });
+  }
+
+  /* PID 高级设置 */
+  function bindPidSlider(el, key, setter, range){
+    if (!el) return;
+    bindRangeDrag(el, function(){ drag.pid = true; }, function(){ drag.pid = false; });
+    el.addEventListener('input', function(){
+      if (algo !== 'pid') return;
+      drag.pid = true;
+      setter(clampNum(el.value, range[0], range[1], range[0]));
+      if (key === 'target') {
+        var w = configWallNow();
+        var lo = Math.max(40, w - 10), hi = w - 1;
+        if (lo > hi) lo = hi;
+        targetC = clampNum(el.value, lo, hi, targetC);
+        margin = w - targetC;
+        // 联动“目标 X℃”标签并回写 targetVal（syncTargetUi 内完成）
+        updateSliderUi(w, lastData ? lastData.release : w - 10);
+      } else {
+        syncPidUi();
+      }
+      drawTestChart();
+    });
+    el.addEventListener('change', function(){
+      drag.pid = false;
+      if (algo !== 'pid') { restorePidUi(); return; }
+      if (testRunning || anyBusy()) { restorePidUi(); return; }
+      var v = (key === 'target') ? targetC : clampNum(el.value, range[0], range[1], range[0]);
+      applyPid(key, v);
+    });
+  }
+  bindPidSlider(kpSlider, 'kp', function(v){ kp = v; }, [0, 300]);
+  bindPidSlider(kiSlider, 'ki', function(v){ ki = v; }, [0, 200]);
+  bindPidSlider(kdSlider, 'kd', function(v){ kd = v; }, [0, 200]);
+  bindPidSlider(strengthSlider, 'strength', function(v){ strength = v; }, [0, 100]);
+  bindPidSlider(timeSlider, 'time', function(v){ timeMs = v; }, [0, 2000]);
+  bindPidSlider(targetSlider, 'target', function(){}, [40, 104]);
+  var resetPidBtn = $('resetPid');
+  if (resetPidBtn) resetPidBtn.addEventListener('click', function(){ applyPidReset(); });
+
+  var pdSum = $('pidDetails') ? $('pidDetails').getElementsByTagName('summary')[0] : null;
+  if (pdSum) pdSum.addEventListener('click', function(e){
+    if (algo !== 'pid') {
+      e.preventDefault();
+      toast('旧版线性算法下，PID 高级设置不可用；切换到 PID 后再调整');
+    }
+  });
+
+  /* 高性能开关：wallOff 时禁用并说明，不做静默回弹 */
+  if (boostSwitch) boostSwitch.addEventListener('change', function(){
+    if (testRunning || wallOff || manualNeeded || boostBusy) {
+      if (boostSwitch) boostSwitch.checked = boostOn;
+      toast(wallOff ? '温控墙已关闭：请先打开温控墙再开启高性能模式' :
+            (testRunning ? '烤机进行中，结束后再修改高性能模式' :
+             (manualNeeded ? '安全模式下暂不能开启高性能模式' : '正在处理中，请稍候')));
+      return;
+    }
+    if (!lastData || !lastData.daemon || Number(lastData.sensor) === 0) {
+      if (boostSwitch) boostSwitch.checked = boostOn;
+      toast('守护进程或温度读数不可用，暂不能修改高性能模式');
+      return;
+    }
+    applyBoost(!!boostSwitch.checked);
+  });
+
+  if (autoGovSwitch) autoGovSwitch.addEventListener('change', function(){
+    if (testRunning || autoGovBusy) {
+      autoGovSwitch.checked = autoGovOn;
+      if (testRunning) toast('烤机进行中，结束后再修改自动修复设置');
+      return;
+    }
+    applyAutoGov(!!autoGovSwitch.checked);
+  });
+
+  var stateBadge = $('stateBadge');
+  if (stateBadge) stateBadge.addEventListener('click', function(){
+    if (wallBusy || testRunning || !lastData) return;
+    var turnOn = wallOff;
+    if (!turnOn && manualNeeded) {
+      if (!window.confirm('当前设备被预检判定为存在未知或外部温控逻辑，尚未启用温度墙。已查看诊断并确认手动启用？')) return;
+    } else if (!turnOn) {
+      if (!window.confirm('关闭本模块的温控墙？关闭后本模块不再按温度限制 CPU 频率，系统自身 105℃ 温控仍会生效。\n\n关闭温控墙会同时退出高性能模式；重新打开后需手动再开启。')) return;
+    }
+    applyWallSwitch(turnOn);
+  });
+  var manualEnableBtn = $('manualEnableBtn');
+  if (manualEnableBtn) manualEnableBtn.addEventListener('click', function(){
+    if (wallBusy || testRunning || !lastData) return;
+    if (!window.confirm('已确认诊断并把单条诊断信息发给开发者？确认后将手动启用温控墙。')) return;
+    applyWallSwitch(true);
+  });
+  var repairGovBtn = $('repairGovBtn');
+  if (repairGovBtn) repairGovBtn.addEventListener('click', function(){
+    if (govBusy) return;
+    govBusy = true;
+    refreshButtonStates();
+    ctl('repair-governor', 8000).then(function(out){
+      govBusy = false;
+      var r = parseJson(out);
+      if (r && r.ok) {
+        toast('已恢复 ' + r.changed + ' 个集群的 governor：' + (r.governor || 'normal'));
+        refreshButtonStates();
+        setTimeout(refresh, 300);
+      } else {
+        toast('governor 修复失败；请检查 uperf/Scene 的 powersave 模式或系统省电模式');
+        refresh();
+      }
+    }, function(err){
+      govBusy = false;
+      toast('修复失败: ' + errText(err));
+      refresh();
+    });
+  });
+
+  var algoButtons = $('algoSeg').getElementsByTagName('button');
+  for (var ai = 0; ai < algoButtons.length; ai++) {
+    (function(btn){
+      btn.addEventListener('click', function(){
+        applyAlgo(btn.getAttribute('data-algo'));
+      });
+    })(algoButtons[ai]);
+  }
+
+  var testBtn = $('testBtn');
+  if (testBtn) testBtn.addEventListener('click', function(){
+    if (testRunning || testBusy) return;
+    if (wallOff || manualNeeded) { toast('请先确认诊断并手动启用温控墙'); return; }
+    if (!lastData || !lastData.daemon || Number(lastData.sensor) === 0) {
+      toast('守护或温度传感器不可用，无法测试');
+      return;
+    }
+    if (!window.confirm('烤机会让 CPU 短时满载并明显发热，约 15 秒，可随时停止。继续？')) return;
+    testBusy = true;
+    testPollFails = 0;
+    refreshButtonStates();
+    ctl('test-start', 8000).then(function(out){
+      testBusy = false;
+      var r = parseJson(out);
+      if (r && r.ok) {
+        testRunning = true;
+        lastTest = null;
+        lastLiveTest = null;
+        var res = $('testResult');
+        if (res) res.classList.remove('show');
+        var live = $('testLive');
+        if (live) live.classList.add('show');
+        var e;
+        e = $('testPhase'); if (e) e.textContent = '准备中';
+        e = $('testTemp'); if (e) e.textContent = '--';
+        e = $('testMeta'); if (e) e.textContent = '';
+        e = $('testElapsed'); if (e) e.textContent = '';
+        e = $('testBar'); if (e) e.style.width = '0%';
+        drawTestChart();
+        updateTestUi();
+        startTestPoll();
+      } else {
+        var err = r && r.err;
+        toast(err === 'daemon_down' ? '守护进程未运行，无法测试' :
+              err === 'wall_off' ? '请先点顶部状态打开温控墙' :
+              err === 'already_running' ? '已有测试在进行' :
+              err === 'no_test_script' ? '缺少测试脚本，请重装模块' :
+              ('启动失败: ' + (err || '未知错误')));
+        refreshTestStatus();
+      }
+    }, function(err){
+      testBusy = false;
+      toast('启动失败: ' + errText(err));
+      refreshTestStatus();
+    });
+  });
+  var testStopBtn = $('testStop');
+  if (testStopBtn) testStopBtn.addEventListener('click', function(){
+    if (!testRunning || testStopBusy) return;
+    testStopBusy = true;
+    refreshButtonStates();
+    ctl('test-stop', 8000).then(function(out){
+      testStopBusy = false;
+      stopTestPolling();
+      testRunning = false;
+      updateTestUi();
+      setTimeout(refreshTestStatus, 300);
+    }, function(err){
+      testStopBusy = false;
+      updateTestUi();
+      toast('停止失败: ' + errText(err));
+    });
+  });
+  var copyTestBtn = $('copyTest');
+  if (copyTestBtn) copyTestBtn.addEventListener('click', function(){
+    if (testRunning) { toast('测试进行中，结束后再复制结果'); return; }
+    if (!lastTest) { toast('暂无测试结果'); return; }
+    copyText('### test ###\n' + JSON.stringify(lastTest, null, 2),
+             '已复制测试报告', '复制失败，请展开诊断数据手动复制');
+  });
+
+  var zonesDetails = $('zonesDetails');
+  if (zonesDetails) zonesDetails.addEventListener('toggle', function(){
+    if (zonesDetails.open && lastData) renderZones(lastData);
+  });
+
+  /* ============ 诊断 ============ */
+  var diagDetails = $('diagDetails');
   var diagBusy = false;
+  var diagSeq = 0;
   function buildDiag(){
     if (diagBusy) return;
     diagBusy = true;
-    $('diagBox').value = '生成中…';
+    var seq = ++diagSeq;
+    var box = $('diagBox');
+    if (box) box.value = '生成中…';
     refreshButtonStates();
     ctl('diagnostics', 30000).then(function(res){
+      if (seq !== diagSeq) return;
       diagBusy = false;
-      $('diagBox').value = res;
+      var b = $('diagBox');
+      if (b) b.value = (res === null || res === undefined) ? '' : String(res);
       refreshButtonStates();
     }, function(err){
+      if (seq !== diagSeq) return;
       diagBusy = false;
-      $('diagBox').value = '单条诊断生成失败：' + (err && err.message ? err.message : '命令错误') +
-        '\n请确认模块已启用，并检查 root 权限。';
+      var b = $('diagBox');
+      if (b) b.value = '单条诊断生成失败：' + errText(err) + '\n请确认模块已启用，并检查 root 权限。';
       refreshButtonStates();
     });
   }
-  diag.addEventListener('toggle', function(){
-    if (diag.open) buildDiag();
+  if (diagDetails) diagDetails.addEventListener('toggle', function(){
+    if (diagDetails.open) buildDiag();
   });
-  $('refreshDiag').addEventListener('click', buildDiag);
-  $('copyDiag').addEventListener('click', function(){
-    copyText($('diagBox').value, '已复制诊断数据', '复制失败，请长按文本框手动复制');
+  var refreshDiagBtn = $('refreshDiag');
+  if (refreshDiagBtn) refreshDiagBtn.addEventListener('click', buildDiag);
+  var copyDiagBtn = $('copyDiag');
+  if (copyDiagBtn) copyDiagBtn.addEventListener('click', function(){
+    var b = $('diagBox');
+    copyText(b ? b.value : '', '已复制诊断数据', '复制失败，请长按文本框手动复制');
   });
 
+  /* ============ 更新 ============ */
+  var updateStatusSeq = 0;
+  var updateActionSeq = 0;
+  function setUpdateLine(msg, extraClass){
+    var el = $('updateStatus');
+    if (!el) return;
+    var cls = 'update-status';
+    if (extraClass === 'available' || extraClass === 'failed') cls += ' ' + extraClass;
+    el.className = cls;
+    el.textContent = msg;
+  }
   function renderUpdate(st){
-    if (!st) return;
-    updateState = st;
-    var el = $('updateStatus');
-    if (el) {
-      var cls = 'update-status';
-      var msg = st.msg || '';
-      if (st.status === 'available') {
-        cls += ' available';
-        msg = msg || ('发现新版本 v' + String(st.latest || '').replace(/^v/, '') + '（当前 v' + String(st.current || '').replace(/^v/, '') + '）');
-      } else if (st.status === 'check_failed' || String(st.status || '').indexOf('fail') >= 0) {
-        cls += ' failed';
-      }
-      el.className = cls;
-      el.textContent = msg || ('当前版本 v' + String((st.current || '')).replace(/^v/, ''));
+    updateState = st || null;
+    updateDownloaded = false;
+    var status = st ? String(st.status || '') : '';
+    var msg = st ? String(st.msg || '') : '';
+    var cur = st ? String(st.current || '').replace(/^v/, '') : '';
+    var extra = '';
+    if (status === 'available') {
+      extra = 'available';
+      if (!msg) msg = '发现新版本 v' + String(st.latest || '').replace(/^v/, '') + '（当前 v' + cur + '）';
+    } else if (status === 'current') {
+      if (!msg) msg = '已是最新版本' + (cur ? '（当前 v' + cur + '）' : '');
+    } else if (status === 'not_checked') {
+      if (!msg) msg = '尚未检查更新';
+    } else if (status.indexOf('fail') >= 0 || (st && st.ok === false)) {
+      extra = 'failed';
+      if (!msg) msg = '检查更新失败，请检查网络后重试';
+    } else if (!msg) {
+      msg = cur ? ('当前版本 v' + cur) : '尚未检查更新';
     }
+    setUpdateLine(msg, extra);
     refreshButtonStates();
   }
-
+  /* 只读取 ctl 的本地缓存（update-status），不联网 */
   function refreshUpdateStatus(){
-    ctl('update-status', 8000).then(function(out){
-      if (!out) return;
-      try { renderUpdate(JSON.parse(String(out).trim())); } catch(e) {}
-    }, function(){});
-  }
-
-  $('updateCheckBtn').addEventListener('click', function(){
     if (updateBusy) return;
-    updateBusy = true;
-    refreshButtonStates();
-    var el = $('updateStatus');
-    if (el) { el.className = 'update-status'; el.textContent = '正在检查 GitHub Release…'; }
-    ctl('update-check', 25000).then(function(out){
-      updateBusy = false;
-      try { renderUpdate(JSON.parse(String(out).trim())); } catch(e) { refreshButtonStates(); }
-    }, function(err){
-      updateBusy = false;
-      renderUpdate({ok:false,status:'check_failed',msg:'检查更新失败：' + (err && err.message ? err.message : '网络不可用')});
-    });
-  });
-
-  $('updateDownloadBtn').addEventListener('click', function(){
-    if (updateBusy || !updateState || Number(updateState.available) !== 1) return;
-    updateBusy = true;
-    refreshButtonStates();
-    var el = $('updateStatus');
-    if (el) { el.className = 'update-status'; el.textContent = '正在下载更新包…'; }
-    ctl('update-download', 130000).then(function(out){
-      updateBusy = false;
-      var r = null;
-      try { r = JSON.parse(String(out).trim()); } catch(e) {}
-      if (r && r.ok) {
-        toast('更新包已下载，请到模块页安装');
-        if (el) { el.className = 'update-status available'; el.textContent = (r.msg || ('下载完成：' + (r.path || r.name || ''))); }
-      } else {
-        if (el) { el.className = 'update-status failed'; el.textContent = (r && r.msg) ? r.msg : '下载失败，请检查网络后重试'; }
+    var seq = ++updateStatusSeq;
+    ctl('update-status', 8000).then(function(out){
+      if (seq !== updateStatusSeq || updateBusy) return;
+      var st = parseJson(out);
+      if (!st) {
+        if (!updateState) { updateState = null; setUpdateLine('读取更新状态失败：返回内容无法解析', 'failed'); refreshButtonStates(); }
+        return;
       }
-      refreshButtonStates();
+      renderUpdate(st);
     }, function(err){
+      if (seq !== updateStatusSeq || updateBusy) return;
+      if (!updateState) {
+        updateState = null;
+        setUpdateLine('读取更新状态失败：' + errText(err), 'failed');
+        refreshButtonStates();
+      }
+    });
+  }
+  var updateCheckBtn = $('updateCheckBtn');
+  if (updateCheckBtn) updateCheckBtn.addEventListener('click', function(){
+    if (updateBusy) return;
+    var seq = ++updateActionSeq;
+    updateStatusSeq++;
+    updateBusy = true;
+    refreshButtonStates();
+    setUpdateLine('正在检查 GitHub Release…');
+    ctl('update-check', 25000).then(function(out){
+      if (seq !== updateActionSeq) return;
       updateBusy = false;
-      if (el) { el.className = 'update-status failed'; el.textContent = '下载超时或失败：' + (err && err.message ? err.message : '请检查网络'); }
+      var st = parseJson(out);
+      if (st) renderUpdate(st);
+      else {
+        updateState = {ok:false, status:'check_failed', available:0};
+        setUpdateLine('检查更新失败：返回内容无法解析', 'failed');
+        refreshButtonStates();
+      }
+    }, function(err){
+      if (seq !== updateActionSeq) return;
+      updateBusy = false;
+      updateState = {ok:false, status:'check_failed', available:0};
+      setUpdateLine('检查更新失败：' + errText(err), 'failed');
       refreshButtonStates();
     });
   });
 
+  var updateDownloadBtn = $('updateDownloadBtn');
+  if (updateDownloadBtn) updateDownloadBtn.addEventListener('click', function(){
+    if (updateBusy || updateDownloaded || !updateState) return;
+    if (Number(updateState.available) !== 1 || updateState.status !== 'available') return;
+    var seq = ++updateActionSeq;
+    updateStatusSeq++;
+    updateBusy = true;
+    refreshButtonStates();
+    setUpdateLine('正在下载更新包…');
+    ctl('update-download', 130000).then(function(out){
+      if (seq !== updateActionSeq) return;
+      updateBusy = false;
+      var r = parseJson(out);
+      if (r && r.ok) {
+        updateDownloaded = true;
+        setUpdateLine(r.msg ? String(r.msg) : ('下载完成：' + String(r.path || r.name || '')), 'available');
+        toast('更新包已下载，请到模块页安装');
+        refreshButtonStates();
+        // 允许稍后重复下载（ct l 仍保留 update.info）；但短时间内防止重复点击。
+        setTimeout(function(){ updateDownloaded = false; refreshButtonStates(); }, 2000);
+      } else {
+        var m = (r && (r.msg || r.err)) ? String(r.msg || r.err) : '下载失败，请检查网络后重试';
+        setUpdateLine(m, 'failed');
+        var e = r && r.err ? String(r.err) : '';
+        if (e === 'no_update' || e === 'version_changed' || e === 'not_checked' || e === 'not_current') {
+          // 缓存/更新信息已过期：在本地把“可下载”状态清掉，按钮禁用；
+          // 需要重新点“检查更新”刷新缓存（不在失败提示后自动联网）。
+          if (updateState) updateState = Object.assign({}, updateState, {available: 0, status: 'not_checked'});
+        }
+        refreshButtonStates();
+      }
+    }, function(err){
+      if (seq !== updateActionSeq) return;
+      updateBusy = false;
+      setUpdateLine('下载超时或失败：' + errText(err), 'failed');
+      refreshButtonStates();
+    });
+  });
+
+  /* ============ 初始化 ============ */
   try {
     if (window.ksu.enableEdgeToEdge) window.ksu.enableEdgeToEdge(true);
   } catch(e) {}
@@ -2461,14 +2928,23 @@
   savePidUi();
   drawTestChart();
   updateTestUi();
+
   refresh();
   refreshUpdateStatus();
   refreshTestStatus();
-  setInterval(function(){
-    if (!document.hidden && !interacting) refresh();
-  }, 5000);
+
+  refreshTimer = setInterval(refreshTick, 5000);
   document.addEventListener('visibilitychange', function(){
-    if (!document.hidden && !interacting) refresh();
+    if (!document.hidden && !interactingNow()) refresh();
+  });
+  window.addEventListener('pagehide', function(){
+    if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    stopTestPolling();
+  });
+  window.addEventListener('pageshow', function(){
+    if (!refreshTimer) refreshTimer = setInterval(refreshTick, 5000);
+    refresh();
+    refreshTestStatus();
   });
 })();
 </script>

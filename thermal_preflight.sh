@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_preflight.sh v0.6.4-alpha — 保守硬件预检（只读）
+# thermal_preflight.sh v0.7.0-alpha — 保守硬件预检（只读）
 #
 # 只读 sysfs / proc / getprop，不写任何 scaling、policy、cooling、thermal 节点。
 #
@@ -47,7 +47,7 @@ LIMIT_DETAIL2=""
 psan() {
     case "$1" in
         '') OUT_S="" ;;
-        *) OUT_S=$(printf '%s' "$1" | tr -d '\r\n' | sed 's/["\\]/ /g' 2>/dev/null) ;;
+        *) OUT_S=$(printf '%s' "$1" | tr -d '\r\n\t' | sed 's/["\\]/ /g' 2>/dev/null) ;;
     esac
 }
 
@@ -95,8 +95,10 @@ while [ "$i" -lt "$CL" ]; do
     eval "_mn=\$CL_MIN_$i"
     eval "_rel=\$CL_CPUS_$i"
     _cpus=$(printf '%s' "$_rel" | tr ' ' ',')
+    psan "$_n"; _nj=$OUT_S
+    psan "$_cpus"; _cj=$OUT_S
     if [ "$i" -gt 0 ]; then CLUSTERS_JSON="$CLUSTERS_JSON,"; fi
-    CLUSTERS_JSON="${CLUSTERS_JSON}{\"idx\":$i,\"path\":\"$_n\",\"max\":${_mx:-0},\"min\":${_mn:-0},\"cpus\":\"$_cpus\"}"
+    CLUSTERS_JSON="${CLUSTERS_JSON}{\"idx\":$i,\"path\":\"$_nj\",\"max\":${_mx:-0},\"min\":${_mn:-0},\"cpus\":\"$_cj\"}"
     i=$(( i + 1 ))
 done
 
@@ -176,8 +178,8 @@ while [ "$pass" -le 2 ]; do
         IFS= read -r ty < "$c/type" 2>/dev/null
         IFS= read -r cur < "$c/cur_state" 2>/dev/null
         IFS= read -r mx < "$c/max_state" 2>/dev/null
-        case "$cur" in ''|*[!0-9]*) cur=0 ;; esac
-        case "$mx" in ''|*[!0-9]*) mx=0 ;; esac
+        tw_is_uint "$cur" || cur=0
+        tw_is_uint "$mx" || mx=0
         psan "$ty"; ty=$OUT_S
         tw_classify_cooling "$ty"
         if [ "$pass" = 1 ]; then
@@ -221,12 +223,12 @@ while [ "$pass" -le 2 ]; do
         _mx=""; _cur=""
         IFS= read -r _mx < "$_n/scaling_max_freq" 2>/dev/null
         IFS= read -r _cur < "$_n/scaling_cur_freq" 2>/dev/null
-        case "$_abs" in ''|*[!0-9]*) _abs=0 ;; esac
-        case "$_mx" in ''|*[!0-9]*) _mx=0 ;; esac
-        case "$_cur" in ''|*[!0-9]*) _cur=0 ;; esac
+        tw_is_uint "$_abs" || _abs=0
+        tw_is_uint "$_mx" || _mx=0
+        tw_is_uint "$_cur" || _cur=0
         if [ "$_mx" -gt 0 ] && [ "$_abs" -gt 0 ] &&
-           [ "$_mx" -lt $(( _abs * 95 / 100 )) ] &&
-           [ "$_cur" -ge $(( _mx * 98 / 100 )) ]; then
+           [ "$_mx" -lt $(( _abs / 100 * 95 )) ] &&
+           [ "$_cur" -ge $(( _mx / 100 * 98 )) ]; then
             _l="$_l $i"
             _d="${_d}cluster=$i cur=$_cur max=$_mx abs=$_abs;"
         fi
@@ -279,10 +281,20 @@ fi
 TS=$(date +%s 2>/dev/null)
 case "$TS" in ''|*[!0-9]*) TS=0 ;; esac
 
-printf '{"version":"0.6.4-alpha","ts":%s,"safe":%s,"reason":"%s","reason_detail":"%s","profile":"%s","profile_known":%s,"device":{"brand":"%s","model":"%s","soc":"%s"},"cluster_count":%s,"zone_count":%s,"zone_kind":"%s","active_unknown_limiter":%s,"unknown_zone_count":%s,"unknown_zone_names":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s","external_thermal":%s,"external_names":"%s","active_cpu_cooling":"%s","existing_limit_detail":"%s","existing_limit_detail2":"%s","clusters":[%s],"zones":[%s],"cooling":[%s]}\n' \
-    "$TS" "$SAFE" "$REASON" "$REASON_DETAIL" "${TW_PROFILE_NAME:-generic}" "${TW_PROFILE_KNOWN:-0}" \
-    "${TW_BRAND:-unknown}" "${TW_MODEL:-unknown}" "${TW_SOC:-unknown}" \
-    "$CL" "$(printf '%s' "$CPU_ZONES" | wc -w)" "$ZONE_KIND" "${ACTIVE_UNKNOWN_LIMITER:-0}" \
+psan "${TW_PROFILE_NAME:-generic}"; _profile_j=$OUT_S
+psan "${TW_BRAND:-unknown}"; _brand_j=$OUT_S
+psan "${TW_MODEL:-unknown}"; _model_j=$OUT_S
+psan "${TW_SOC:-unknown}"; _soc_j=$OUT_S
+psan "$REASON"; _reason_j=$OUT_S
+psan "$REASON_DETAIL"; _detail_j=$OUT_S
+psan "$ZONE_KIND"; _zkind_j=$OUT_S
+_zone_count=$(printf '%s' "$CPU_ZONES" | wc -w | tr -d ' ')
+case "$_zone_count" in ''|*[!0-9]*) _zone_count=0 ;; esac
+
+printf '{"version":"0.7.0-alpha","ts":%s,"safe":%s,"reason":"%s","reason_detail":"%s","profile":"%s","profile_known":%s,"device":{"brand":"%s","model":"%s","soc":"%s"},"cluster_count":%s,"zone_count":%s,"zone_kind":"%s","active_unknown_limiter":%s,"unknown_zone_count":%s,"unknown_zone_names":"%s","unexpected_zones":"%s","unexpected_cooling":"%s","unexpected_limiters":"%s","warnings":"%s","external_thermal":%s,"external_names":"%s","active_cpu_cooling":"%s","existing_limit_detail":"%s","existing_limit_detail2":"%s","clusters":[%s],"zones":[%s],"cooling":[%s]}\n' \
+    "$TS" "$SAFE" "$_reason_j" "$_detail_j" "$_profile_j" "${TW_PROFILE_KNOWN:-0}" \
+    "$_brand_j" "$_model_j" "$_soc_j" \
+    "$CL" "$_zone_count" "$_zkind_j" "${ACTIVE_UNKNOWN_LIMITER:-0}" \
     "$UNKNOWN_ZONE_COUNT" "$UNKNOWN_ZONE_NAMES" "$UNEXPECTED_ZONES" "$UNEXPECTED_COOLING" "$UNEXPECTED_LIMITERS" "$WARNINGS" \
     "${EXTERNAL_THERMAL:-0}" "$EXTERNAL_NAMES" "$ACTIVE_CPU_COOLING" "$LIMIT_DETAIL" "$LIMIT_DETAIL2" \
     "$CLUSTERS_JSON" "$ZONES_JSON" "$COOLING_JSON"

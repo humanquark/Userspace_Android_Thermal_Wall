@@ -1,5 +1,7 @@
 # 支持的平台与机型
 
+适用于模块 `0.7.0-alpha` 及之后的版本。
+
 本项目按 **SoC + 内核接口** 适配，不按具体机型写白名单。OnePlus、OPPO、realme
 使用同一套 ColorOS/Realme UI 内核和 `cpufreq` / `thermal_zone` 接口，因此同一
 SoC 的不同地区版本、联名版通常不需要单独适配。
@@ -46,8 +48,8 @@ CPU 频率通过标准 `cpufreq` 接口控制，CPU 结温从 `/sys/class/therma
   `cpu-hotplug*` 等已知 cooling 组件。
 - 机型表中的平台来自 OnePlusOSS 对应内核源码；具体地区型号以实际内核接口为准。
 
-如果设备使用的是这些 SoC 但工作异常，请先查看 WebUI 的“温控组件与参数”和
-“诊断数据”，并在 GitHub Issue 中附上设备型号、SoC 和诊断结果。
+如果设备使用的是这些 SoC 但工作异常，请先查看 WebUI 的“诊断数据”，
+并在 GitHub Issue 中附上设备型号、SoC 和诊断结果。
 
 ## 0.5.1-alpha
 

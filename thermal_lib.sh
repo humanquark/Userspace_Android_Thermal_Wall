@@ -1,13 +1,22 @@
 #!/system/bin/sh
-# thermal_lib.sh v0.6.4-alpha — daemon / ctl / self-test 共用的硬件发现代码
+# thermal_lib.sh v0.7.0-alpha — daemon / ctl / self-test / service 共用的硬件发现代码
 #
-# 目标：不再写死 cpu0/cpu6 与两簇。按内核实际暴露的 cpufreq policy 发现
-# 1..4 个 CPU 集群（欧加真常见 2/3/4 簇），按实际 thermal_zone 类型发现
-# CPU 结温区。无法发现时仍保留旧机型的 cpu-*/cpu0..N 回退。
+# 设计目标：
+# - 按内核实际暴露的 cpufreq policy 发现 1..4 个 CPU 集群（不写死 cpu0/cpu6）。
+# - 按实际 thermal_zone 类型发现 CPU 结温区；没有 CPU 专区时才回退 cpuss/soc。
+# - 所有数值输入先做文本层校验，避免 mksh 32 位算术回绕。
+# - 硬件上限优先取 cpuinfo_max_freq 或频率表最高档；只有两者都缺失时才用
+#   可能被系统限频的 scaling_max_freq，并用 CL_ABS_VALID_i=0 标记不可信。
 #
 # 依赖：调用前必须设置 SYS（默认 /sys）。调用方负责 PATH。
 
-TW_MAX_CLUSTERS=4
+# 最多发现 4 个集群；测试/调试可用 TW_MAX_CLUSTERS 覆盖（限制在 1..4）。
+TW_MAX_CLUSTERS=${TW_MAX_CLUSTERS:-4}
+case "$TW_MAX_CLUSTERS" in
+    ''|*[!0-9]*) TW_MAX_CLUSTERS=4 ;;
+esac
+[ "$TW_MAX_CLUSTERS" -lt 1 ] && TW_MAX_CLUSTERS=1
+[ "$TW_MAX_CLUSTERS" -gt 4 ] && TW_MAX_CLUSTERS=4
 
 # 设备族识别结果（tw_detect_profile 设置）：
 #   TW_PROFILE        generic / xiaomi
@@ -20,6 +29,174 @@ TW_PROFILE_NAME="unknown"
 TW_BRAND=${TW_BRAND:-}
 TW_MODEL=${TW_MODEL:-}
 TW_SOC=${TW_SOC:-}
+
+# ---------------------------------------------------------------------------
+# 基础字符串与数值工具
+# ---------------------------------------------------------------------------
+
+# 纯数字且不超过 9 位。9 位十万进制频率值（kHz）仍在 32 位有符号范围内；
+# 超长文本必须在做任何算术前拒绝，否则 mksh 会回绕成另一个值。
+tw_is_uint() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#1}" -le 9 ] || return 1
+    return 0
+}
+
+# 更严格的“外部输入”检查：去掉前导零后仍 <= 9 位且 <= 100000000。
+tw_num_ok() {
+    local _t=$1
+    case "$_t" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    while :; do
+        _x=${_t#0}
+        [ "$_x" = "$_t" ] && break
+        _t=$_x
+    done
+    [ -z "$_t" ] && _t=0
+    [ "${#_t}" -le 9 ] || return 1
+    [ "$_t" -le 100000000 ] || return 1
+    return 0
+}
+
+# 严格校验并规范到 OUT_NUM（去掉前导零）。
+tw_parse_uint() {
+    tw_num_ok "$1" || return 1
+    tw_norm "$1"
+    return 0
+}
+
+# 去掉前导零，输出 OUT_NUM。调用方需先保证输入为纯数字。
+tw_norm() {
+    OUT_NUM=$1
+    while :; do
+        _nn=${OUT_NUM#0}
+        [ "$_nn" = "$OUT_NUM" ] && break
+        OUT_NUM=$_nn
+    done
+    [ -z "$OUT_NUM" ] && OUT_NUM=0
+}
+
+# 毫摄氏度字符串 -> OUT_MC；负温度按向下取整。坏值/未连接传感器返回 1。
+tw_to_mc() {
+    local sg nu
+    OUT_MC=0
+    case "$1" in
+        ''|-) return 1 ;;
+        -*) sg=-1; nu=${1#-} ;;
+        *)  sg=1;  nu=$1 ;;
+    esac
+    case "$nu" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#nu}" -le 9 ] || return 1
+    if [ "$sg" = -1 ]; then OUT_MC=$(( -nu )); else OUT_MC=$nu; fi
+    # 未连接的传感器常报 -273，视为无效
+    [ "$OUT_MC" -le -100000 ] && return 1
+    return 0
+}
+
+tw_lower() {
+    OUT_LOWER=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+}
+
+# 读取 /proc/<pid>/cmdline 的参数为换行分隔字符串，放入 OUT_ARGS。
+# 只读；进程已退出/不可读时返回 1。
+tw_proc_args() {
+    OUT_ARGS=""
+    [ -r "/proc/$1/cmdline" ] || return 1
+    OUT_ARGS=$(tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null)
+    return 0
+}
+
+# 进程参数中是否有某个脚本名（精确 basename，或路径以 /name 结尾）。
+# 只匹配独立参数，不匹配 `sh -c "...name..."` 这类整段脚本字符串，避免
+# 误杀命令行里恰好出现脚本名的 shell/编辑器/测试进程。
+tw_proc_mark() {
+    local _pid=$1 _mark=$2 _a _args
+    tw_proc_args "$_pid" || return 1
+    _args=$OUT_ARGS
+    [ -n "$_args" ] || return 1
+    while IFS= read -r _a; do
+        case "$_a" in
+            "$_mark"|*/"$_mark") return 0 ;;
+        esac
+    done <<EOF
+$_args
+EOF
+    return 1
+}
+
+# 是否为本模块目录下的脚本进程：参数正好是 DIR/name，或参数是 name 且
+# cwd 为 DIR（兼容旧版本用相对路径启动）。
+tw_proc_script_is() {
+    local _pid=$1 _dir=$2 _name=$3 _a _args _cwd="" _i1 _i2
+    tw_proc_args "$_pid" || return 1
+    _args=$OUT_ARGS
+    [ -n "$_args" ] || return 1
+    while IFS= read -r _a; do
+        case "$_a" in
+            "$_dir/$_name") return 0 ;;
+            "$_name")
+                [ -n "$_cwd" ] || _cwd=$(readlink "/proc/$_pid/cwd" 2>/dev/null)
+                if [ "$_cwd" = "$_dir" ]; then return 0; fi
+                # proot/挂载命名空间下 /proc/<pid>/cwd 的目标可能带前缀；
+                # 此时用 /proc/<pid>/cwd/<name> 与模块目录脚本的 inode 判断
+                # 是否是同一个文件（要求两者都存在）。
+                if [ -e "/proc/$_pid/cwd/$_name" ] && [ -e "$_dir/$_name" ]; then
+                    _i1=$(stat -c '%d:%i' "/proc/$_pid/cwd/$_name" 2>/dev/null)
+                    _i2=$(stat -c '%d:%i' "$_dir/$_name" 2>/dev/null)
+                    if [ -n "$_i1" ] && [ "$_i1" = "$_i2" ]; then return 0; fi
+                fi
+                ;;
+        esac
+    done <<EOF
+$_args
+EOF
+    return 1
+}
+
+# 读取一个 Android property；TW_* 环境变量用于无 root 的仿真验证。
+tw_getprop() {
+    local _n=$1 _v=""
+    case "$_n" in
+        ro.product.brand) _v=${TW_BRAND:-} ;;
+        ro.product.manufacturer) _v=${TW_MANUFACTURER:-} ;;
+        ro.product.name) _v=${TW_PRODUCT:-} ;;
+        ro.product.model) _v=${TW_MODEL:-} ;;
+        ro.product.device) _v=${TW_DEVICE:-} ;;
+        ro.soc.model) _v=${TW_SOC:-} ;;
+        ro.soc.manufacturer) _v=${TW_SOC_MANUFACTURER:-} ;;
+        ro.board.platform) _v=${TW_BOARD_PLATFORM:-} ;;
+        ro.boot.hardware) _v=${TW_HARDWARE:-} ;;
+        ro.build.version.release) _v=${TW_ANDROID:-} ;;
+        ro.build.fingerprint) _v=${TW_FINGERPRINT:-} ;;
+        ro.build.version.incremental) _v=${TW_BUILD_INCREMENTAL:-} ;;
+        ro.miui.ui.version.name) _v=${TW_MIUI:-} ;;
+        ro.mi.os.version.name) _v=${TW_HYPEROS:-} ;;
+        ro.build.version.oplusrom) _v=${TW_OPLUS_ROM:-} ;;
+        ro.build.version.opporom) _v=${TW_OPLUS_ROM:-} ;;
+        ro.build.version.realme) _v=${TW_REALME_ROM:-} ;;
+        sys.boot_completed) _v=${TW_BOOT_COMPLETED:-} ;;
+    esac
+    if [ -z "$_v" ]; then
+        if command -v getprop >/dev/null 2>&1; then
+            _v=$(getprop "$_n" 2>/dev/null)
+        fi
+    fi
+    OUT_PROP=$_v
+}
+
+tw_boot_completed() {
+    tw_getprop sys.boot_completed
+    [ "$OUT_PROP" = 1 ]
+}
+
+# ---------------------------------------------------------------------------
+# 设备族与温区分类
+# ---------------------------------------------------------------------------
 
 # 读取设备族档案。优先使用函数调用前已设置的环境变量，其次 getprop，
 # 最后才回退到 daemon 写下的 device.info（只读）。
@@ -88,77 +265,16 @@ tw_classify_cooling() {
     esac
 }
 
-# 把所有 cpufreq policy 的 scaling_max_freq 恢复到 cpuinfo_max_freq，并恢复
-# 系统默认的 0444 权限。用于卸载旧版本/关闭模块时清理本模块留下的 max 请求。
-# 只写 scaling_max_freq；不写 trip、cooling、governor 或厂商温控配置。
-tw_release_all_max() {
-    local _node _abs
-    for _node in "$SYS"/devices/system/cpu/cpufreq/policy* \
-                 "$SYS"/devices/system/cpu/cpu*/cpufreq; do
-        [ -e "$_node/scaling_max_freq" ] || continue
-        _abs=""
-        IFS= read -r _abs < "$_node/cpuinfo_max_freq" 2>/dev/null
-        tw_is_uint "$_abs" || _abs=""
-        if [ -z "$_abs" ]; then
-            IFS= read -r _abs < "$_node/scaling_max_freq" 2>/dev/null
-        fi
-        tw_is_uint "$_abs" || continue
-        [ "$_abs" -gt 0 ] || continue
-        chmod 644 "$_node/scaling_max_freq" 2>/dev/null
-        ( echo "$_abs" > "$_node/scaling_max_freq" ) 2>/dev/null
-    done
-}
-
-tw_is_uint() {
-    case "$1" in
-        ''|*[!0-9]*) return 1 ;;
+# 是否发现标准 CPU 温度区（含 MediaTek AP/CPU 名称）。
+tw_cpu_zone_match() {
+    tw_lower "$1"
+    case "$OUT_LOWER" in
+        cpuss*|gpu*|*gpu*|*volt*|*pmic*|*battery*|*vbat*|*charg*|*usb*|*wifi*|*modem*|*skin*|*quiet*|*conn*|*pa_therm*|*flash*)
+            return 1 ;;
+        cpu*|*cpu*|mtktscpu*|mtktsap*|*tscpu*|*tsap*|*ap-thermal*|*ap_thermal*)
+            return 0 ;;
     esac
-    return 0
-}
-
-tw_norm() {
-    OUT_NUM=$1
-    while :; do
-        _nn=${OUT_NUM#0}
-        [ "$_nn" = "$OUT_NUM" ] && break
-        OUT_NUM=$_nn
-    done
-    [ -z "$OUT_NUM" ] && OUT_NUM=0
-}
-
-# 读取一个 Android property；TW_* 环境变量用于无 root 的仿真验证。
-tw_getprop() {
-    local _n=$1 _v=""
-    case "$_n" in
-        ro.product.brand) _v=${TW_BRAND:-} ;;
-        ro.product.manufacturer) _v=${TW_MANUFACTURER:-} ;;
-        ro.product.name) _v=${TW_PRODUCT:-} ;;
-        ro.product.model) _v=${TW_MODEL:-} ;;
-        ro.product.device) _v=${TW_DEVICE:-} ;;
-        ro.soc.model) _v=${TW_SOC:-} ;;
-        ro.soc.manufacturer) _v=${TW_SOC_MANUFACTURER:-} ;;
-        ro.board.platform) _v=${TW_BOARD_PLATFORM:-} ;;
-        ro.boot.hardware) _v=${TW_HARDWARE:-} ;;
-        ro.build.version.release) _v=${TW_ANDROID:-} ;;
-        ro.build.fingerprint) _v=${TW_FINGERPRINT:-} ;;
-        ro.build.version.incremental) _v=${TW_BUILD_INCREMENTAL:-} ;;
-        ro.miui.ui.version.name) _v=${TW_MIUI:-} ;;
-        ro.mi.os.version.name) _v=${TW_HYPEROS:-} ;;
-        ro.build.version.oplusrom) _v=${TW_OPLUS_ROM:-} ;;
-        ro.build.version.opporom) _v=${TW_OPLUS_ROM:-} ;;
-        ro.build.version.realme) _v=${TW_REALME_ROM:-} ;;
-        sys.boot_completed) _v=${TW_BOOT_COMPLETED:-} ;;
-    esac
-    if [ -z "$_v" ]; then
-        if command -v getprop >/dev/null 2>&1; then
-            _v=$(getprop "$_n" 2>/dev/null)
-        fi
-    fi
-    OUT_PROP=$_v
-}
-
-tw_lower() {
-    OUT_LOWER=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    return 1
 }
 
 # 设备/厂商分类。结果：
@@ -219,22 +335,9 @@ tw_detect_device() {
     return 0
 }
 
-tw_boot_completed() {
-    tw_getprop sys.boot_completed
-    [ "$OUT_PROP" = 1 ]
-}
-
-# 是否发现标准 CPU 温度区（含 MediaTek AP/CPU 名称）。
-tw_cpu_zone_match() {
-    tw_lower "$1"
-    case "$OUT_LOWER" in
-        cpuss*|gpu*|*gpu*|*volt*|*pmic*|*battery*|*vbat*|*charg*|*usb*|*wifi*|*modem*|*skin*|*quiet*|*conn*|*pa_therm*|*flash*)
-            return 1 ;;
-        cpu*|*cpu*|mtktscpu*|mtktsap*|*tscpu*|*tsap*|*ap-thermal*|*ap_thermal*)
-            return 0 ;;
-    esac
-    return 1
-}
+# ---------------------------------------------------------------------------
+# CPU 集群与频率表发现
+# ---------------------------------------------------------------------------
 
 # 将 sysfs 的 cpulist（如 "0 1 2 3"、"0-3,6"）展开成空格分隔的 CPU 列表。
 tw_expand_cpulist() {
@@ -267,37 +370,91 @@ tw_expand_cpulist() {
     if [ -n "$_out" ]; then OUT_CPUS=${_out# }; else OUT_CPUS=""; fi
 }
 
-# 毫摄氏度字符串 -> OUT_MC；负温度按向下取整。坏值/未连接传感器返回 1。
-tw_to_mc() {
-    local sg nu
-    OUT_MC=0
-    case "$1" in
-        ''|-) return 1 ;;
-        -*) sg=-1; nu=${1#-} ;;
-        *)  sg=1;  nu=$1 ;;
-    esac
-    case "$nu" in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    if [ "$sg" = -1 ]; then OUT_MC=$(( -nu )); else OUT_MC=$nu; fi
-    # 未连接的传感器常报 -273，视为无效
-    [ "$OUT_MC" -le -100000 ] && return 1
-    return 0
+# 读取一个集群目录的频率表（scaling_available_frequencies，缺省时
+# stats/time_in_state 的第一列）。输出 OUT_TBL（空格分隔），失败为空。
+tw_read_freq_table() {
+    local _cd=$1 _pd=$2 _tbl="" _f _c _tok _line
+    _f="$_cd/scaling_available_frequencies"
+    if [ -r "$_f" ]; then
+        IFS= read -r _tbl < "$_f" 2>/dev/null
+    fi
+    if [ -z "$_tbl" ] && [ "$_pd" != "$_cd" ] && [ -r "$_pd/scaling_available_frequencies" ]; then
+        IFS= read -r _tbl < "$_pd/scaling_available_frequencies" 2>/dev/null
+    fi
+    if [ -z "$_tbl" ] && [ -r "$_cd/stats/time_in_state" ]; then
+        while read -r _c _tok || [ -n "$_c" ]; do
+            tw_is_uint "$_c" || continue
+            _tbl="$_tbl $_c"
+        done < "$_cd/stats/time_in_state"
+    fi
+    OUT_TBL=$_tbl
+}
+
+# 取频率表最大值，输出 OUT_FREQ_MAX（无有效值为 0）。
+tw_table_max() {
+    local _tok _best=0
+    for _tok in $1; do
+        tw_is_uint "$_tok" || continue
+        [ "$_tok" -gt "$_best" ] && _best=$_tok
+    done
+    OUT_FREQ_MAX=$_best
+}
+
+# 计算一个集群的最大/最小频率。$1=cpufreq 目录，$2=policy 目录（可为空）。
+# 结果：OUT_F_ABS、OUT_F_MIN、OUT_F_TBL、OUT_F_ABS_VALID。
+tw_read_cluster_freqs() {
+    local _cd=$1 _pd=$2 _v _tbl _tmax
+    tw_read_freq_table "$_cd" "$_pd"
+    _tbl=$OUT_TBL
+    tw_table_max "$_tbl"
+    _tmax=$OUT_FREQ_MAX
+
+    _v=""
+    IFS= read -r _v < "$_cd/cpuinfo_max_freq" 2>/dev/null
+    if tw_is_uint "$_v" && [ "$_v" -gt 0 ]; then
+        OUT_F_ABS=$_v
+        OUT_F_ABS_VALID=1
+    elif [ "$_tmax" -gt 0 ]; then
+        OUT_F_ABS=$_tmax
+        OUT_F_ABS_VALID=1
+    else
+        _v=""
+        IFS= read -r _v < "$_cd/scaling_max_freq" 2>/dev/null
+        if tw_is_uint "$_v" && [ "$_v" -gt 0 ]; then
+            OUT_F_ABS=$_v
+            OUT_F_ABS_VALID=0
+        else
+            OUT_F_ABS=""
+            OUT_F_ABS_VALID=0
+        fi
+    fi
+
+    _v=""
+    IFS= read -r _v < "$_cd/cpuinfo_min_freq" 2>/dev/null
+    if ! tw_is_uint "$_v" || [ "$_v" -le 0 ]; then
+        _v=""
+        IFS= read -r _v < "$_cd/scaling_min_freq" 2>/dev/null
+    fi
+    tw_is_uint "$_v" || _v=""
+    OUT_F_MIN=$_v
+    OUT_F_TBL=$_tbl
 }
 
 # 发现 CPU 集群。输出（每个集群 i，0..CL_COUNT-1）：
-#   CL_CPU_i   代表 CPU 号
-#   CL_CPUS_i  related_cpus 列表（如 "0 1 2 3 4 5"）
-#   CL_NODE_i  cpufreq 节点目录
-#   CL_MAX_i   cpuinfo_max_freq（失败时用 scaling_max_freq）
-#   CL_MIN_i   cpuinfo_min_freq（失败时用 scaling_min_freq）
-#   CL_TBL_i   可用频率表（空格分隔）
+#   CL_CPU_i        代表 CPU 号
+#   CL_CPUS_i       related_cpus 列表（如 "0 1 2 3 4 5"）
+#   CL_NODE_i       cpufreq 节点目录
+#   CL_MAX_i        硬件最高（cpuinfo_max_freq 或频率表最高档；都缺失时才用
+#                   scaling_max_freq，并置 CL_ABS_VALID_i=0）
+#   CL_MIN_i        最低频率
+#   CL_TBL_i        可用频率表（空格分隔）
+#   CL_ABS_VALID_i  1 表示 CL_MAX_i 可信，0 表示可能只是开机时的系统限频值
 tw_discover_clusters() {
-    local _pd _rel _cpu _cd _v _n _seen _c _first _tok
+    local _pd _rel _cpu _cd _v _n _seen _seen_nodes _first _tok
     CL_COUNT=0
     _seen=" "
+    _seen_nodes=" "
 
-    # 首选现代内核统一的 policy 目录
     for _pd in "$SYS"/devices/system/cpu/cpufreq/policy*; do
         [ -d "$_pd" ] || continue
         _rel=""
@@ -320,45 +477,30 @@ tw_discover_clusters() {
         _cd="$SYS/devices/system/cpu/cpu$_cpu/cpufreq"
         [ -e "$_cd/scaling_max_freq" ] || _cd=$_pd
         [ -e "$_cd/scaling_max_freq" ] || continue
+        # 多个 policy 可能指向同一个 cpufreq 节点（同一集群），只取一次。
+        case "$_seen_nodes" in
+            *" $_cd "*) continue ;;
+        esac
+        _seen_nodes="$_seen_nodes$_cd "
         _n=$CL_COUNT
         [ "$_n" -ge "$TW_MAX_CLUSTERS" ] && break
 
-        _v=""
-        IFS= read -r _v < "$_cd/cpuinfo_max_freq" 2>/dev/null
-        if ! tw_is_uint "$_v"; then
-            IFS= read -r _v < "$_cd/scaling_max_freq" 2>/dev/null
-        fi
-        tw_is_uint "$_v" || _v=""
-        _n=$CL_COUNT
+        tw_read_cluster_freqs "$_cd" "$_pd"
+        _v=$OUT_F_ABS
+        tw_is_uint "$_v" || continue
+        [ "$_v" -gt 0 ] || continue
+
         eval "CL_CPU_$_n=\$_cpu"
         eval "CL_CPUS_$_n=\$_rel"
         eval "CL_NODE_$_n=\$_cd"
         eval "CL_MAX_$_n=\$_v"
-
-        _v=""
-        IFS= read -r _v < "$_cd/cpuinfo_min_freq" 2>/dev/null
-        if ! tw_is_uint "$_v"; then
-            IFS= read -r _v < "$_cd/scaling_min_freq" 2>/dev/null
-        fi
-        tw_is_uint "$_v" || _v=""
-        eval "CL_MIN_$_n=\$_v"
-
-        _v=""
-        IFS= read -r _v < "$_cd/scaling_available_frequencies" 2>/dev/null
-        if [ -z "$_v" ] && [ "$_cd" != "$_pd" ]; then
-            IFS= read -r _v < "$_pd/scaling_available_frequencies" 2>/dev/null
-        fi
-        if [ -z "$_v" ] && [ -r "$_cd/stats/time_in_state" ]; then
-            while read -r _c _tok; do
-                tw_is_uint "$_c" || continue
-                _v="$_v $_c"
-            done < "$_cd/stats/time_in_state"
-        fi
-        eval "CL_TBL_$_n=\$_v"
+        eval "CL_MIN_$_n=\$OUT_F_MIN"
+        eval "CL_TBL_$_n=\$OUT_F_TBL"
+        eval "CL_ABS_VALID_$_n=\$OUT_F_ABS_VALID"
         CL_COUNT=$(( CL_COUNT + 1 ))
     done
 
-    # 老内核没有 cpufreq/policy* 时，按 cpuN/cpufreq 去重发现
+    # 老内核没有 cpufreq/policy* 时，按 cpuN/cpufreq 去重发现。
     if [ "$CL_COUNT" -eq 0 ]; then
         for _cd in "$SYS"/devices/system/cpu/cpu*/cpufreq; do
             [ -d "$_cd" ] || continue
@@ -387,42 +529,27 @@ tw_discover_clusters() {
             _n=$CL_COUNT
             [ "$_n" -ge "$TW_MAX_CLUSTERS" ] && break
 
-            _v=""
-            IFS= read -r _v < "$_cd/cpuinfo_max_freq" 2>/dev/null
-            if ! tw_is_uint "$_v"; then
-                IFS= read -r _v < "$_cd/scaling_max_freq" 2>/dev/null
-            fi
-            tw_is_uint "$_v" || _v=""
+            tw_read_cluster_freqs "$_cd" "$_cd"
+            _v=$OUT_F_ABS
+            tw_is_uint "$_v" || continue
+            [ "$_v" -gt 0 ] || continue
+
             eval "CL_CPU_$_n=\$_first"
             eval "CL_CPUS_$_n=\$_rel"
             eval "CL_NODE_$_n=\$_cd"
             eval "CL_MAX_$_n=\$_v"
-
-            _v=""
-            IFS= read -r _v < "$_cd/cpuinfo_min_freq" 2>/dev/null
-            if ! tw_is_uint "$_v"; then
-                IFS= read -r _v < "$_cd/scaling_min_freq" 2>/dev/null
-            fi
-            tw_is_uint "$_v" || _v=""
-            eval "CL_MIN_$_n=\$_v"
-
-            _v=""
-            IFS= read -r _v < "$_cd/scaling_available_frequencies" 2>/dev/null
-            if [ -z "$_v" ] && [ -r "$_cd/stats/time_in_state" ]; then
-                while read -r _c _tok; do
-                    tw_is_uint "$_c" || continue
-                    _v="$_v $_c"
-                done < "$_cd/stats/time_in_state"
-            fi
-            eval "CL_TBL_$_n=\$_v"
+            eval "CL_MIN_$_n=\$OUT_F_MIN"
+            eval "CL_TBL_$_n=\$OUT_F_TBL"
+            eval "CL_ABS_VALID_$_n=\$OUT_F_ABS_VALID"
             CL_COUNT=$(( CL_COUNT + 1 ))
         done
     fi
 }
 
 # 去掉发现失败（节点不存在/没有有效最大频率）的集群，并压缩索引。
+# 同时保证 CL_ABS_VALID_i 存在且为 0/1（旧调用方未设置时按不可信处理）。
 tw_validate_clusters() {
-    local _i=0 _n=0 _max _min _node _cpu _cpus _tbl
+    local _i=0 _n=0 _max _min _node _cpu _cpus _tbl _valid
     while [ "$_i" -lt "$CL_COUNT" ]; do
         eval "_max=\$CL_MAX_$_i"
         eval "_min=\$CL_MIN_$_i"
@@ -430,15 +557,18 @@ tw_validate_clusters() {
         eval "_cpu=\$CL_CPU_$_i"
         eval "_cpus=\$CL_CPUS_$_i"
         eval "_tbl=\$CL_TBL_$_i"
+        eval "_valid=\$CL_ABS_VALID_$_i"
         if tw_is_uint "$_max" && [ "$_max" -gt 0 ] && [ -e "$_node/scaling_max_freq" ]; then
             tw_is_uint "$_min" || _min=0
             [ "$_min" -gt "$_max" ] && _min=$_max
+            [ "$_valid" = "1" ] || _valid=0
             eval "CL_CPU_$_n=\$_cpu"
             eval "CL_CPUS_$_n=\$_cpus"
             eval "CL_NODE_$_n=\$_node"
             eval "CL_MAX_$_n=\$_max"
             eval "CL_MIN_$_n=\$_min"
             eval "CL_TBL_$_n=\$_tbl"
+            eval "CL_ABS_VALID_$_n=\$_valid"
             _n=$(( _n + 1 ))
         fi
         _i=$(( _i + 1 ))
@@ -446,12 +576,16 @@ tw_validate_clusters() {
     CL_COUNT=$_n
 }
 
+# ---------------------------------------------------------------------------
+# 频率上限（ceilings）
+# ---------------------------------------------------------------------------
+
 # 常规频率上限：允许用户用 ceilings 调低，但最高只到硬件最高的 90%。
-# 高性能模式（boost）则使用各集群硬件最高 100%，因此默认安装下开关有实际区别。
+# 用“先除后乘”避免 CL_MAX 较大时 mksh 32 位乘法回绕。
 tw_cap_normal_ceil() {
     local _max=$1 _cap
     tw_is_uint "$_max" || _max=0
-    _cap=$(( _max * 90 / 100 ))
+    _cap=$(( _max / 100 * 90 + (_max % 100) * 90 / 100 ))
     OUT_CEIL=$_cap
     return 0
 }
@@ -469,11 +603,12 @@ tw_ceil_value_ok() {
 
 # 读取 ceilings 文件：支持 0.4.2 的 SILVER_CEIL/PRIME_CEIL 和新的 CLUSTERn_CEIL。
 # 输出 CL_CEIL_i（常规上限；缺失/非法取硬件 90%，超过硬件 90% 时按 90% 封顶）。
+# 最后一行没有换行也必须读入。
 tw_load_ceilings() {
     local _file=$1 _k _v _c0 _c1 _c2 _c3 _i _max _cfg _x
     _c0=""; _c1=""; _c2=""; _c3=""
     if [ -f "$_file" ]; then
-        while IFS='=' read -r _k _v; do
+        while IFS='=' read -r _k _v || [ -n "$_k" ]; do
             case "$_k" in
                 SILVER_CEIL|CLUSTER0_CEIL) tw_ceil_value_ok "$_v" && { tw_norm "$_v"; _c0=$OUT_NUM; } ;;
                 PRIME_CEIL|CLUSTER1_CEIL)  tw_ceil_value_ok "$_v" && { tw_norm "$_v"; _c1=$OUT_NUM; } ;;
@@ -501,11 +636,18 @@ tw_load_ceilings() {
     done
 }
 
-# 首次生成 ceilings：默认写硬件最高 90%（尽量保留旧文件格式的前两个键，便于回退 0.4.2）
+# 首次生成 ceilings：默认写硬件最高 90%（尽量保留旧文件格式的前两个键，便于回退 0.4.2）。
+# CL_ABS_VALID_i=0（硬件上限不可信）的集群不写入，避免把开机限频值持久化；
+# 至少写入一个集群时才落盘，返回 0；否则返回 1。
 tw_write_default_ceilings() {
-    local _file=$1 _i _k; local _vals=""
+    local _file=$1 _i _k _valid; local _vals=""
     _i=0
     while [ "$_i" -lt "$CL_COUNT" ]; do
+        eval "_valid=\$CL_ABS_VALID_$_i"
+        if [ "$_valid" != "1" ]; then
+            _i=$(( _i + 1 ))
+            continue
+        fi
         eval "_k=\$CL_MAX_$_i"
         tw_is_uint "$_k" || _k=0
         tw_cap_normal_ceil "$_k"; _k=$OUT_CEIL
@@ -515,8 +657,44 @@ tw_write_default_ceilings() {
         fi
         _i=$(( _i + 1 ))
     done
-    printf "$_vals" > "$_file.tmp" 2>/dev/null && mv -f "$_file.tmp" "$_file" 2>/dev/null
+    if [ -z "$_vals" ]; then
+        rm -f "$_file.tmp" 2>/dev/null
+        return 1
+    fi
+    printf "$_vals" > "$_file.tmp" 2>/dev/null && mv -f "$_file.tmp" "$_file" 2>/dev/null && return 0
+    rm -f "$_file.tmp" 2>/dev/null
+    return 1
 }
+
+# 释放本模块留下的 max 请求：把所有 cpufreq policy 的 scaling_max_freq 恢复到
+# 可信的硬件最高（cpuinfo_max_freq 或频率表最高档）。系统默认 0444 权限只在
+# 真正写入前临时放开；不写 trip、cooling、governor 或厂商温控配置。
+# 硬件最高不可信/缺失时跳过，避免把开机限频值再写一遍。
+tw_release_all_max() {
+    local _node _abs _tbl _tmax
+    for _node in "$SYS"/devices/system/cpu/cpufreq/policy* \
+                 "$SYS"/devices/system/cpu/cpu*/cpufreq; do
+        [ -e "$_node/scaling_max_freq" ] || continue
+        _abs=""
+        IFS= read -r _abs < "$_node/cpuinfo_max_freq" 2>/dev/null
+        if ! tw_is_uint "$_abs" || [ "$_abs" -le 0 ]; then
+            _abs=""
+            tw_read_freq_table "$_node" "$_node"
+            _tbl=$OUT_TBL
+            tw_table_max "$_tbl"
+            _tmax=$OUT_FREQ_MAX
+            if [ "$_tmax" -gt 0 ]; then _abs=$_tmax; fi
+        fi
+        tw_is_uint "$_abs" || continue
+        [ "$_abs" -gt 0 ] || continue
+        chmod 644 "$_node/scaling_max_freq" 2>/dev/null
+        ( echo "$_abs" > "$_node/scaling_max_freq" ) 2>/dev/null
+    done
+}
+
+# ---------------------------------------------------------------------------
+# CPU 温度区与内核 trip
+# ---------------------------------------------------------------------------
 
 # 发现 CPU 温度区。存完整 temp 路径到 CPU_ZONES，并设置 CPU_ZONE_KIND。
 tw_scan_cpu_zones() {
@@ -665,12 +843,18 @@ tw_cpu_cooling_limited() {
         IFS= read -r _cs < "$_c/cur_state" 2>/dev/null
         case "$_cs" in
             ''|*[!0-9]*) ;;
-            *) [ "$_cs" -gt 0 ] && return 0 ;;
+            *)
+                tw_is_uint "$_cs" || continue
+                [ "$_cs" -gt 0 ] && return 0
+                ;;
         esac
     done
     return 1
 }
 
+# ---------------------------------------------------------------------------
+# governor 检测与修复
+# ---------------------------------------------------------------------------
 
 # 所有已发现集群的 governor 都是 powersave 时返回 0。
 tw_all_powersave() {

@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.6.4-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.7.0-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
 #   set-interval <ms> | set-pid <target|kp|ki|kd|strength|time> <value>
@@ -7,6 +7,21 @@
 #   set-wall <on|off> | set-unlock <on|off>（兼容别名，控制 boost）
 #   test-start | test-status | test-stop | components | log | diagnostics
 #   update-check | update-status | update-download
+#
+# 0.7.0 重写要点：
+# - 所有外部数字输入先经 tw_parse_uint（纯数字、<=9 位、<=100000000），再按字段范围
+#   校验，避免 mksh 32 位算术回绕；所有多行读取处理末行无换行。
+# - 状态/组件/诊断共享同一套 boost/wall_off/test_boost 口径与 cpu_limit_detected
+#   判定；status 的 external_thermal 使用 30 秒 external.cache（保存 epoch+0/1）。
+# - wall_off 与 boost 互斥：关闭墙会删除 boost/unlock；wall_off 时拒绝 set-boost on；
+#   重新开墙不会恢复 boost。wall_off 期间有效 boost 报 0。
+# - target 口径：algo=pid 时为墙值-余量，algo=legacy 时为墙值；status 与 set/set-pid
+#   返回一致。
+# - update 解析按 JSON 字段边界匹配（避免 "status":"current" 抢先命中 current 键）；
+#   update-download 下载前校验缓存 current 与当前版本一致、TAG 高于当前版本。
+# - test-stop 取消结果与正常 test.json 同 schema（40 个占位）；daemon 用真实探测值。
+# - 清理负载只按 test_load.pid + /proc/<pid>/cmdline 校验后 kill，不再宽 pkill -f。
+# - 所有临时文件使用唯一名，写完 mv -f 原子替换。
 
 PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin:$PATH
 export PATH
@@ -44,8 +59,7 @@ TEST_BOOST_FILE="$DIR/test_boost"
 TEST_WALL_FILE="$DIR/test_wall"
 PREFLIGHT_SCRIPT="$DIR/thermal_preflight.sh"
 PREFLIGHT_FILE="$DIR/preflight.json"
-PREFLIGHT_STATE_FILE="$DIR/preflight.json"
-PREFLIGHT_PATH="$DIR/preflight.json"
+PREFLIGHT_LIVE_FILE="$DIR/preflight-live.json"
 MANUAL_FILE="$DIR/wall_manual"
 RECENT_FILE="$DIR/daemon_recent.log"
 LOOP_FILE="$DIR/startup_loop"
@@ -59,6 +73,7 @@ UPDATE_API="https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=20"
 UPDATE_DEST_DIR="/sdcard/Download"
 COOL_CACHE="$DIR/cool.cache"
 TRIP_CACHE="$DIR/trip.cache"
+EXTERNAL_CACHE="$DIR/external.cache"
 
 . "$DIR/thermal_lib.sh"
 
@@ -74,6 +89,7 @@ DEFAULT_INTERVAL_MS=1000
 MIN_INTERVAL_MS=50
 MAX_INTERVAL_MS=2000
 UPDATE_TIMEOUT=15
+TEST_DURATION_MS=15000
 
 WALL_C=95
 RELEASE_C=85
@@ -96,6 +112,9 @@ DEV_SOC="unknown"
 DEV_MODEL="unknown"
 DEV_VENDOR="unknown"
 DEV_BRAND="unknown"
+DEV_MANUFACTURER="unknown"
+DEV_PRODUCT_MODEL="unknown"
+DEV_BOOT_HASH="unknown"
 PROP_MANUFACTURER="unknown"
 PROP_BRAND="unknown"
 PROP_MODEL="unknown"
@@ -114,11 +133,9 @@ KERNEL_CMD="unknown"
 PREFLIGHT_SAFE=0
 PREFLIGHT_REASON="missing"
 PREFLIGHT_DETAIL=""
-PREFLIGHT_TYPE="unknown"
-PREFLIGHT_CURRENT_REASON="missing"
+PREFLIGHT_CURRENT_REASON=""
 PREFLIGHT_CURRENT_DETAIL=""
-PREFLIGHT_INPUT="missing"
-LAST_PREFLIGHT=""
+LAST_PREFLIGHT=0
 PREFLIGHT_UNEXPECTED_ZONES=""
 PREFLIGHT_UNEXPECTED_COOLING=""
 PREFLIGHT_UNEXPECTED_LIMITERS=""
@@ -131,24 +148,28 @@ PROC_NAMES=""
 COMP_PROC_NAMES=""
 COMP_PROC_STATE=""
 CUR_OVER_REQUEST=0
-MAX_OVER_REQUEST=0
-AFTER_LOOP_REQ=""
+CUR_COOL=0
 
+# =====================================================================
+# 基础工具
+# =====================================================================
+
+# 兼容旧调用点的纯数字判断（内部/已校验值）；外部输入用 tw_parse_uint。
 is_uint() {
-    case "$1" in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    return 0
+    tw_is_uint "$1"
 }
 
 norm_num() {
-    OUT_NUM=$1
-    while :; do
-        _nn=${OUT_NUM#0}
-        [ "$_nn" = "$OUT_NUM" ] && break
-        OUT_NUM=$_nn
-    done
-    [ -z "$OUT_NUM" ] && OUT_NUM=0
+    tw_norm "$1"
+}
+
+# epoch/时间戳是 10 位数字（> tw_is_uint 的 9 位上限），单独做纯数字+长度校验。
+ts_ok() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#1}" -le 12 ] || return 1
+    return 0
 }
 
 sanitize() {
@@ -158,6 +179,7 @@ sanitize() {
     esac
 }
 
+# 毫摄氏度文本 -> 整数摄氏度；拒收非数字/过长/低于 -100℃。
 to_c() {
     local sg nu
     OUT_C=0
@@ -169,6 +191,7 @@ to_c() {
     case "$nu" in
         ''|*[!0-9]*) return 1 ;;
     esac
+    [ "${#nu}" -le 9 ] || return 1
     if [ "$sg" = -1 ]; then
         OUT_C=$(( - ((nu + 999) / 1000) ))
     else
@@ -182,18 +205,18 @@ load_cfg() {
     local w=95 r=85 i=1 m=$DEFAULT_MARGIN_C k v ms="" s=$DEFAULT_STRENGTH
     local tm=$DEFAULT_TIME_MS kp=$DEFAULT_KP ki=$DEFAULT_KI kd=$DEFAULT_KD
     if [ -f "$CFG" ]; then
-        while IFS='=' read -r k v; do
+        while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
-                WALL_C)    if is_uint "$v"; then norm_num "$v"; w=$OUT_NUM; fi ;;
-                RELEASE_C) if is_uint "$v"; then norm_num "$v"; r=$OUT_NUM; fi ;;
-                INTERVAL)  if is_uint "$v"; then norm_num "$v"; i=$OUT_NUM; fi ;;
-                INTERVAL_MS) if is_uint "$v"; then norm_num "$v"; ms=$OUT_NUM; fi ;;
-                MARGIN_C)  if is_uint "$v"; then norm_num "$v"; m=$OUT_NUM; fi ;;
-                STRENGTH)  if is_uint "$v"; then norm_num "$v"; s=$OUT_NUM; fi ;;
-                TIME_MS)   if is_uint "$v"; then norm_num "$v"; tm=$OUT_NUM; fi ;;
-                KP)        if is_uint "$v"; then norm_num "$v"; kp=$OUT_NUM; fi ;;
-                KI)        if is_uint "$v"; then norm_num "$v"; ki=$OUT_NUM; fi ;;
-                KD)        if is_uint "$v"; then norm_num "$v"; kd=$OUT_NUM; fi ;;
+                WALL_C)      tw_parse_uint "$v" && w=$OUT_NUM ;;
+                RELEASE_C)   tw_parse_uint "$v" && r=$OUT_NUM ;;
+                INTERVAL)    tw_parse_uint "$v" && i=$OUT_NUM ;;
+                INTERVAL_MS) tw_parse_uint "$v" && ms=$OUT_NUM ;;
+                MARGIN_C)    tw_parse_uint "$v" && m=$OUT_NUM ;;
+                STRENGTH)    tw_parse_uint "$v" && s=$OUT_NUM ;;
+                TIME_MS)     tw_parse_uint "$v" && tm=$OUT_NUM ;;
+                KP)          tw_parse_uint "$v" && kp=$OUT_NUM ;;
+                KI)          tw_parse_uint "$v" && ki=$OUT_NUM ;;
+                KD)          tw_parse_uint "$v" && kd=$OUT_NUM ;;
             esac
         done < "$CFG"
     fi
@@ -236,14 +259,16 @@ load_cfg() {
     KD=$kd
 }
 
+# 原子写 config：唯一临时文件名（并发 ctl 不互相踩），mv -f 替换；失败清 tmp。
 write_cfg() {
+    local _tmp="$CFG.tmp.$$"
     if printf 'WALL_C=%s\nRELEASE_C=%s\nINTERVAL=%s\nINTERVAL_MS=%s\nMARGIN_C=%s\nSTRENGTH=%s\nTIME_MS=%s\nKP=%s\nKI=%s\nKD=%s\n' \
-        "$WALL_C" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$MARGIN_C" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" > "$CFG.tmp" 2>/dev/null && \
-        mv -f "$CFG.tmp" "$CFG" 2>/dev/null; then
+        "$WALL_C" "$RELEASE_C" "$INTERVAL" "$INTERVAL_MS" "$MARGIN_C" "$STRENGTH" "$TIME_MS" "$KP" "$KI" "$KD" > "$_tmp" 2>/dev/null && \
+        mv -f "$_tmp" "$CFG" 2>/dev/null; then
         : > "$WAKE_FILE" 2>/dev/null
         return 0
     fi
-    rm -f "$CFG.tmp" 2>/dev/null
+    rm -f "$_tmp" 2>/dev/null
     return 1
 }
 
@@ -252,9 +277,10 @@ wake_daemon() {
 }
 
 version() {
+    local k v
     VER="unknown"
     if [ -f "$MODPROP" ]; then
-        while IFS='=' read -r k v; do
+        while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
                 version) VER=$v ;;
             esac
@@ -264,7 +290,9 @@ version() {
     VER=$OUT_STR
 }
 
-# ===== 在线更新（GitHub Releases） =====
+# =====================================================================
+# 在线更新（GitHub Releases）
+# =====================================================================
 
 # 将字符串按 JSON 字符串的内容转义（输出到 OUT_JSON）。
 json_escape() {
@@ -375,28 +403,74 @@ update_first_object() {
     }'
 }
 
-# 取字段的 JSON 字符串值；兼容冒号/引号两侧的空白。
+# 取字段的 JSON 字符串/标量值；必须命中真正的字段边界（key 前为 { 或 , 或其空白，
+# key 后紧跟可选空白与冒号），避免 "status":"current" 抢占 "current" 字段。
 update_first_field() {
-    printf '%s' "$1" | awk -v key="\"$2\"" '{
-        i=index($0,key); if (i==0) exit
-        rest=substr($0,i+length(key))
-        if (!sub(/^[ \t]*:[ \t]*"/,"",rest)) exit
-        j=index(rest,"\""); if (j>0) print substr(rest,1,j-1)
-        exit
-    }'
+    printf '%s' "$1" | awk -v key="\"$2\"" '
+    function findfield(s, k,   i, p, q, rest, j, c, prev) {
+        i = 1
+        while (i <= length(s)) {
+            p = index(substr(s, i), k)
+            if (p == 0) return ""
+            p = i + p - 1
+            q = p - 1
+            while (q >= 1) {
+                c = substr(s, q, 1)
+                if (c == " " || c == "\t" || c == "\r" || c == "\n") q--
+                else break
+            }
+            prev = (q >= 1) ? substr(s, q, 1) : ""
+            rest = substr(s, p + length(k))
+            if ((q == 0 || prev == "{" || prev == ",") && rest ~ /^[ \t\r\n]*:/) {
+                sub(/^[ \t\r\n]*:[ \t\r\n]*/, "", rest)
+                if (substr(rest, 1, 1) == "\"") {
+                    rest = substr(rest, 2)
+                    j = index(rest, "\"")
+                    if (j > 0) return substr(rest, 1, j - 1)
+                    return ""
+                }
+                match(rest, /^[^,}\] \t\r\n]*/)
+                if (RLENGTH > 0) return substr(rest, 1, RLENGTH)
+                return ""
+            }
+            i = p + length(k)
+        }
+        return ""
+    }
+    { print findfield($0, key) }'
 }
 
 # 从 release 对象中选出第一个 .zip 资源，输出两行：URL 和 DIGEST。
 update_pick_zip_asset() {
     printf '%s' "$1" | awk '
-    function fieldval(str, key,   i, rest, q) {
-        i=index(str, "\"" key "\"")
-        if (i==0) return ""
-        rest=substr(str, i+length(key)+2)
-        if (!sub(/^[ \t]*:[ \t]*"/, "", rest)) return ""
-        q=index(rest, "\"")
-        if (q==0) return ""
-        return substr(rest, 1, q-1)
+    function fieldval(str, key,   i, p, q, rest, j, c, prev, k) {
+        k = "\"" key "\""
+        i = 1
+        while (i <= length(str)) {
+            p = index(substr(str, i), k)
+            if (p == 0) return ""
+            p = i + p - 1
+            q = p - 1
+            while (q >= 1) {
+                c = substr(str, q, 1)
+                if (c == " " || c == "\t") q--
+                else break
+            }
+            prev = (q >= 1) ? substr(str, q, 1) : ""
+            rest = substr(str, p + length(k))
+            if ((q == 0 || prev == "{" || prev == ",") && rest ~ /^[ \t]*:/) {
+                sub(/^[ \t]*:[ \t]*/, "", rest)
+                if (substr(rest, 1, 1) == "\"") {
+                    rest = substr(rest, 2)
+                    j = index(rest, "\"")
+                    if (j > 0) return substr(rest, 1, j - 1)
+                    return ""
+                }
+                return ""
+            }
+            i = p + length(k)
+        }
+        return ""
     }
     {
         s=$0; pos=0
@@ -422,16 +496,21 @@ update_pick_zip_asset() {
 
 update_check_emit() {
     local ok=$1 status=$2 cur=$3 latest=$4 avail=$5 dl=$6 name=$7 digest=$8 msg=$9
-    local latest_j msg_j dl_j name_j digest_j json
+    local latest_j msg_j dl_j name_j digest_j cur_j status_j json _tmp
     json_escape "$latest"; latest_j=$OUT_JSON
     json_escape "$msg"; msg_j=$OUT_JSON
     json_escape "$dl"; dl_j=$OUT_JSON
     json_escape "$name"; name_j=$OUT_JSON
     json_escape "$digest"; digest_j=$OUT_JSON
+    json_escape "$cur"; cur_j=$OUT_JSON
+    json_escape "$status"; status_j=$OUT_JSON
     json=$(printf '{"ok":%s,"status":"%s","current":"%s","latest":"%s","available":%s,"download_url":"%s","name":"%s","digest":"%s","msg":"%s","ts":%s}' \
-        "$ok" "$status" "$cur" "$latest_j" "$avail" "$dl_j" "$name_j" "$digest_j" "$msg_j" "$(date +%s 2>/dev/null || echo 0)")
-    if printf '%s\n' "$json" > "$UPDATE_FILE.tmp" 2>/dev/null; then
-        mv -f "$UPDATE_FILE.tmp" "$UPDATE_FILE" 2>/dev/null
+        "$ok" "$status_j" "$cur_j" "$latest_j" "$avail" "$dl_j" "$name_j" "$digest_j" "$msg_j" "$(date +%s 2>/dev/null || echo 0)")
+    _tmp="$UPDATE_FILE.tmp.$$"
+    if printf '%s\n' "$json" > "$_tmp" 2>/dev/null; then
+        mv -f "$_tmp" "$UPDATE_FILE" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
+    else
+        rm -f "$_tmp" 2>/dev/null
     fi
     printf '%s\n' "$json"
 }
@@ -450,7 +529,7 @@ update_download_emit() {
 }
 
 update_check() {
-    local body rc obj cur latest dl digest name cmp status msg avail=0
+    local body rc obj cur latest dl digest name cmp status msg avail=0 _asset _tmp
     cur=$VER
     body=$(update_net_get "$UPDATE_API"); rc=$?
     if [ "$rc" -ne 0 ] || [ -z "$body" ]; then
@@ -487,36 +566,59 @@ update_check() {
     fi
     update_check_emit true "$status" "$cur" "$latest" "$avail" "$dl" "$name" "$digest" "$msg"
     if [ "$avail" = "1" ]; then
-        printf 'URL=%s\nTAG=%s\nNAME=%s\nDIGEST=%s\n' "$dl" "$latest" "$name" "$digest" > "$UPDATE_INFO_FILE.tmp" 2>/dev/null
-        mv -f "$UPDATE_INFO_FILE.tmp" "$UPDATE_INFO_FILE" 2>/dev/null
+        _tmp="$UPDATE_INFO_FILE.tmp.$$"
+        if printf 'URL=%s\nTAG=%s\nNAME=%s\nDIGEST=%s\n' "$dl" "$latest" "$name" "$digest" > "$_tmp" 2>/dev/null; then
+            mv -f "$_tmp" "$UPDATE_INFO_FILE" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
+        else
+            rm -f "$_tmp" 2>/dev/null
+        fi
     else
         rm -f "$UPDATE_INFO_FILE" 2>/dev/null
     fi
 }
 
 update_status() {
+    local _cur="" _body=""
     if [ -s "$UPDATE_FILE" ]; then
-        _cur=$(update_first_field "$(cat "$UPDATE_FILE" 2>/dev/null)" current)
+        _body=$(cat "$UPDATE_FILE" 2>/dev/null)
+        _cur=$(update_first_field "$_body" current)
         if [ -n "$_cur" ] && [ "$_cur" != "$VER" ]; then
             printf '{"ok":false,"status":"not_checked","current":"%s","latest":"","available":0,"download_url":"","name":"","digest":"","msg":"版本已变化，请重新检查更新"}\n' "$VER"
             return 0
         fi
-        cat "$UPDATE_FILE" 2>/dev/null
+        printf '%s\n' "$_body"
     else
         printf '{"ok":false,"status":"not_checked","current":"%s","latest":"","available":0,"download_url":"","name":"","digest":"","msg":"尚未检查更新"}\n' "$VER"
     fi
 }
 
 update_download() {
-    local urldata url tag name digest tag_safe path dest tmp
+    local urldata url tag name digest tag_safe path dest tmp _body _cur _cmp
     urldata=$(cat "$UPDATE_INFO_FILE" 2>/dev/null)
-    url=$(printf '%s' "$urldata" | sed -n 's/^URL=//p' | head -n 1)
-    tag=$(printf '%s' "$urldata" | sed -n 's/^TAG=//p' | head -n 1)
-    name=$(printf '%s' "$urldata" | sed -n 's/^NAME=//p' | head -n 1)
-    digest=$(printf '%s' "$urldata" | sed -n 's/^DIGEST=//p' | head -n 1)
+    url=$(printf '%s\n' "$urldata" | sed -n 's/^URL=//p' | head -n 1)
+    tag=$(printf '%s\n' "$urldata" | sed -n 's/^TAG=//p' | head -n 1)
+    name=$(printf '%s\n' "$urldata" | sed -n 's/^NAME=//p' | head -n 1)
+    digest=$(printf '%s\n' "$urldata" | sed -n 's/^DIGEST=//p' | head -n 1)
     if [ -z "$url" ]; then
         update_download_emit false no_update "" "$tag" "" "" "没有可下载的新版本"
         return 0
+    fi
+    # 下载前校验：缓存里的 current 必须是当前版本，且 update.info 的 TAG 必须比当前版本新，
+    # 避免升级后或旧缓存仍下载到旧包。
+    if [ -s "$UPDATE_FILE" ]; then
+        _body=$(cat "$UPDATE_FILE" 2>/dev/null)
+        _cur=$(update_first_field "$_body" current)
+        if [ -n "$_cur" ] && [ "$_cur" != "$VER" ]; then
+            update_download_emit false version_changed "$name" "$tag" "" "" "版本已变化，请重新检查更新后再下载"
+            return 0
+        fi
+    fi
+    if [ -n "$tag" ]; then
+        _cmp=$(update_ver_cmp "$tag" "$VER")
+        if [ "$_cmp" != "1" ]; then
+            update_download_emit false not_current "$name" "$tag" "" "" "缓存中的更新包不是更新版本，请重新检查更新后再下载"
+            return 0
+        fi
     fi
     tag_safe=${tag#v}
     case "$tag_safe" in
@@ -527,7 +629,7 @@ update_download() {
         *) name="userspace_cpu_thermal_wall-$tag_safe.zip" ;;
     esac
     case "$name" in
-        *[!A-Za-z0-9._-]*|/*) name="userspace_cpu_thermal_wall-$tag_safe.zip" ;;
+        *[!A-Za-z0-9._-]*|/*|*..*) name="userspace_cpu_thermal_wall-$tag_safe.zip" ;;
     esac
     tmp="$UPDATE_ZIP.part"
     rm -f "$tmp" 2>/dev/null
@@ -558,7 +660,9 @@ update_download() {
         update_download_emit false save_failed "$name" "$tag" "" "" "保存更新包失败"
         return 0
     }
-    printf '%s' "$url" > "$UPDATE_ZIP.url" 2>/dev/null
+    printf '%s' "$url" > "$UPDATE_ZIP_URL.tmp.$$" 2>/dev/null && \
+        mv -f "$UPDATE_ZIP_URL.tmp.$$" "$UPDATE_ZIP_URL" 2>/dev/null
+    rm -f "$UPDATE_ZIP_URL.tmp.$$" 2>/dev/null
     local sha
     sha=$(sha256sum "$UPDATE_ZIP" 2>/dev/null | awk '{print $1}')
     path="$UPDATE_ZIP"
@@ -571,6 +675,10 @@ update_download() {
     update_download_emit true "" "$name" "$tag" "$path" "$sha" "下载完成，已保存到 $path；到 KernelSU/SukiSU 模块页选择安装本地模块并重启"
 }
 
+# =====================================================================
+# 设备信息 / 预检 / 外部进程
+# =====================================================================
+
 device_info() {
     local k v
     DEV_SOC="unknown"
@@ -581,7 +689,7 @@ device_info() {
     DEV_PRODUCT_MODEL="unknown"
     DEV_BOOT_HASH="unknown"
     if [ -f "$DEVICE_INFO" ]; then
-        while IFS='=' read -r k v; do
+        while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
                 SOC) sanitize "$v"; DEV_SOC=$OUT_STR ;;
                 MODEL) sanitize "$v"; DEV_MODEL=$OUT_STR ;;
@@ -596,7 +704,6 @@ device_info() {
 }
 
 read_runtime_attrs() {
-    local k v
     PROP_MANUFACTURER="unknown"
     PROP_BRAND="unknown"
     PROP_MODEL="unknown"
@@ -621,19 +728,21 @@ read_runtime_attrs() {
     fi
     KERNEL_VER="unknown"
     if [ -r /proc/version ]; then
-        IFS= read -r KERNEL_VER < /proc/version 2>/dev/null || KERNEL_VER="unknown"
+        KERNEL_VER=""
+        IFS= read -r KERNEL_VER < /proc/version 2>/dev/null || :
         KERNEL_VER=$(printf '%s' "$KERNEL_VER" | sed 's/[^A-Za-z0-9_.:@\/ ()+~#-]/ /g; s/  */ /g' | cut -c1-180)
         [ -n "$KERNEL_VER" ] || KERNEL_VER="unknown"
     fi
     KERNEL_CMD="unknown"
     if [ -r /proc/cmdline ]; then
-        IFS= read -r KERNEL_CMD < /proc/cmdline 2>/dev/null || KERNEL_CMD="unknown"
+        KERNEL_CMD=""
+        IFS= read -r KERNEL_CMD < /proc/cmdline 2>/dev/null || :
         KERNEL_CMD=$(printf '%s' "$KERNEL_CMD" | sed 's/[^A-Za-z0-9_=,.:\/+~ -]/ /g; s/  */ /g' | cut -c1-220)
         [ -n "$KERNEL_CMD" ] || KERNEL_CMD="unknown"
     fi
 }
 
-# 从预检 JSON 中取一个字符串字段；找不到时 OUT_JS 为空。
+# 从 JSON 字符串中取一个字符串字段；找不到时 OUT_JS 为空。
 extract_json_str() {
     local _j=$1 _pat
     _pat="\"$2\":\""
@@ -646,8 +755,41 @@ extract_json_str() {
     esac
 }
 
+# 从单行 JSON 中取一个数字字段（允许负号）；找不到/非数字为空。
+json_num_field() {
+    local _j=$1 _kk="\"$2\":" _rest
+    OUT_JN=""
+    case "$_j" in
+        *"$_kk"*)
+            _rest=${_j#*"$_kk"}
+            _rest=${_rest%%,*}
+            case "$_rest" in
+                ''|*[!0-9-]*) ;;
+                *) OUT_JN=$_rest ;;
+            esac
+            ;;
+    esac
+}
+
+# 从单行 JSON 中取一个数字数组字段，OUT_JA 为方括号内内容（空则 ""）。
+json_arr_field() {
+    local _j=$1 _kk="\"$2\":[" _rest
+    OUT_JA=""
+    case "$_j" in
+        *"$_kk"*)
+            _rest=${_j#*"$_kk"}
+            _rest=${_rest%%]*}
+            case "$_rest" in
+                *[!0-9,\ -]*) OUT_JA="" ;;
+                *) OUT_JA=$_rest ;;
+            esac
+            ;;
+    esac
+}
+
+# 运行期实时预检：只写 preflight-live.json，绝不覆盖开机安全快照 preflight.json。
 run_preflight_now() {
-    local out="" safe=0 reason="missing" detail=""
+    local out="" safe=0 reason="" detail=""
     if [ -f "$PREFLIGHT_SCRIPT" ]; then
         out=$(sh "$PREFLIGHT_SCRIPT" 2>/dev/null)
     fi
@@ -655,27 +797,26 @@ run_preflight_now() {
         *'"safe":1'*) safe=1 ;;
         *) safe=0 ;;
     esac
-    case "$out" in
-        *'"reason":"'*) reason=${out#*\"reason\":\"}; reason=${reason%%\"*} ;;
-    esac
-    extract_json_str "$out" reason_detail; detail=$OUT_JS
+    reason=$(extract_json_str "$out" reason; printf '%s' "$OUT_JS")
+    detail=$(extract_json_str "$out" reason_detail; printf '%s' "$OUT_JS")
     if [ -z "$detail" ]; then
-        extract_json_str "$out" unknown_zone_names; detail=$OUT_JS
+        detail=$(extract_json_str "$out" unknown_zone_names; printf '%s' "$OUT_JS")
     fi
     [ -n "$reason" ] || reason="unknown"
-    PREFLIGHT_SAFE=$safe
     PREFLIGHT_CURRENT_REASON=$reason
     PREFLIGHT_CURRENT_DETAIL=$detail
-    PREFLIGHT_DETAIL=$detail
     extract_json_str "$out" unexpected_zones; PREFLIGHT_UNEXPECTED_ZONES=$OUT_JS
     extract_json_str "$out" unexpected_cooling; PREFLIGHT_UNEXPECTED_COOLING=$OUT_JS
     extract_json_str "$out" unexpected_limiters; PREFLIGHT_UNEXPECTED_LIMITERS=$OUT_JS
     extract_json_str "$out" warnings; PREFLIGHT_WARNINGS=$OUT_JS
     extract_json_str "$out" profile; PREFLIGHT_PROFILE=$OUT_JS
-    # 运行期实时预检只写 preflight-live.json，绝不覆盖开机安全快照，
-    # 避免关闭/重开温控墙时页面突然显示“未预料的温控逻辑”。
-    if [ -n "$out" ] && printf '%s\n' "$out" > "$DIR/preflight-live.json.tmp" 2>/dev/null; then
-        mv -f "$DIR/preflight-live.json.tmp" "$DIR/preflight-live.json" 2>/dev/null
+    if [ -n "$out" ]; then
+        local _tmp="$PREFLIGHT_LIVE_FILE.tmp.$$"
+        if printf '%s\n' "$out" > "$_tmp" 2>/dev/null; then
+            mv -f "$_tmp" "$PREFLIGHT_LIVE_FILE" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
+        else
+            rm -f "$_tmp" 2>/dev/null
+        fi
     fi
 }
 
@@ -689,10 +830,9 @@ read_preflight() {
     PREFLIGHT_UNEXPECTED_LIMITERS=""
     PREFLIGHT_WARNINGS=""
     PREFLIGHT_PROFILE="unknown"
-    LAST_PREFLIGHT=$(date +%s 2>/dev/null)
-    case "$LAST_PREFLIGHT" in ''|*[!0-9]*) LAST_PREFLIGHT=0 ;; esac
-    if [ -s "$PREFLIGHT_STATE_FILE" ]; then
-        IFS= read -r _p < "$PREFLIGHT_STATE_FILE" 2>/dev/null
+    LAST_PREFLIGHT=0
+    if [ -s "$PREFLIGHT_FILE" ]; then
+        IFS= read -r _p < "$PREFLIGHT_FILE" 2>/dev/null || :
         case "$_p" in *'"safe":1'*) PREFLIGHT_SAFE=1 ;; *) PREFLIGHT_SAFE=0 ;; esac
         extract_json_str "$_p" reason; PREFLIGHT_REASON=$OUT_JS
         extract_json_str "$_p" reason_detail; _detail=$OUT_JS
@@ -705,8 +845,8 @@ read_preflight() {
         extract_json_str "$_p" warnings; PREFLIGHT_WARNINGS=$OUT_JS
         extract_json_str "$_p" profile; PREFLIGHT_PROFILE=$OUT_JS
         PREFLIGHT_DETAIL=$_detail
-        LAST_PREFLIGHT=$(stat -c '%Y' "$PREFLIGHT_STATE_FILE" 2>/dev/null)
-        case "$LAST_PREFLIGHT" in ''|*[!0-9]*) LAST_PREFLIGHT=0 ;; esac
+        LAST_PREFLIGHT=$(stat -c '%Y' "$PREFLIGHT_FILE" 2>/dev/null)
+        ts_ok "$LAST_PREFLIGHT" || LAST_PREFLIGHT=0
         [ -n "$PREFLIGHT_REASON" ] || PREFLIGHT_REASON="unknown"
     fi
 }
@@ -716,36 +856,77 @@ refresh_watchdog_state() {
     [ -e "$LOOP_FILE" ] && WATCHDOG_LOOP=1
     DAEMON_EXIT_REASON="none"
     if [ -s "$DAEMON_EXIT_FILE" ]; then
-        IFS= read -r DAEMON_EXIT_REASON < "$DAEMON_EXIT_FILE" 2>/dev/null || DAEMON_EXIT_REASON="unknown"
+        DAEMON_EXIT_REASON=""
+        IFS= read -r DAEMON_EXIT_REASON < "$DAEMON_EXIT_FILE" 2>/dev/null || :
+        [ -n "$DAEMON_EXIT_REASON" ] || DAEMON_EXIT_REASON="unknown"
         sanitize "$DAEMON_EXIT_REASON"; DAEMON_EXIT_REASON=$OUT_STR
     fi
 }
 
+# 进程列表快照（"PID ARGS" 行）。不同 toybox/主机 ps 的字段名大小写支持不同，
+# 依次尝试 PID,ARGS -> pid,args -> pid,cmd -> 默认输出。
+ps_dump() {
+    local _o=""
+    _o=$(ps -A -o PID,ARGS 2>/dev/null)
+    if [ -z "$_o" ]; then _o=$(ps -A -o pid,args 2>/dev/null); fi
+    if [ -z "$_o" ]; then _o=$(ps -A -o pid,cmd 2>/dev/null); fi
+    if [ -z "$_o" ]; then _o=$(ps -A 2>/dev/null); fi
+    printf '%s\n' "$_o"
+}
+
+# 外部温控进程扫描（实时）。不写临时文件，全部用命令替换收集。
 scan_external_thermal() {
+    local _out
     PROC_EXTERNAL=0
     PROC_NAMES=""
     COMP_PROC_NAMES=""
     COMP_PROC_STATE=""
     if command -v ps >/dev/null 2>&1; then
-        ps -A -o PID,ARGS 2>/dev/null | grep -E 'thermal-engine|thermal-service|mi_thermald|thermal_hal|mi_thermal' | grep -Ev 'grep|thermal_ctl\\.sh|thermal_preflight\\.sh' > "$DIR/.proc_thermal.tmp" 2>/dev/null
-        if [ -s "$DIR/.proc_thermal.tmp" ]; then
+        _out=$(ps_dump | awk '
+            $0 ~ /thermal-engine|thermal-service|mi_thermald|thermal_hal|mi_thermal/ &&
+            $0 !~ /grep|thermal_ctl\.sh|thermal_preflight\.sh/ { print }')
+        if [ -n "$_out" ]; then
             PROC_EXTERNAL=1
-            COMP_PROC_STATE=$(awk '{print $1}' "$DIR/.proc_thermal.tmp" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+            COMP_PROC_STATE=$(printf '%s\n' "$_out" | awk '{print $1}' 2>/dev/null | tr '\n' ',' | sed 's/,$//')
         fi
-        ps -A -o PID,ARGS 2>/dev/null | grep -E 'thermal-engine|thermal-service|mi_thermald|thermal_hal|mi_thermal|perfservice|msm_performance|joyose' | grep -Ev 'grep|thermal_ctl\\.sh|thermal_preflight\\.sh' > "$DIR/.proc_all.tmp" 2>/dev/null
-        if [ -s "$DIR/.proc_all.tmp" ]; then
-            PROC_NAMES=$(awk '{n=$2; sub(".*/", "", n); print n}' "$DIR/.proc_all.tmp" 2>/dev/null | sort -u | tr '\n' ' ')
-            COMP_PROC_NAMES=$(awk '{print $1}' "$DIR/.proc_all.tmp" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+        _out=$(ps_dump | awk '
+            $0 ~ /thermal-engine|thermal-service|mi_thermald|thermal_hal|mi_thermal|perfservice|msm_performance|joyose/ &&
+            $0 !~ /grep|thermal_ctl\.sh|thermal_preflight\.sh/ { print }')
+        if [ -n "$_out" ]; then
+            PROC_NAMES=$(printf '%s\n' "$_out" | awk '{n=$2; sub(".*/", "", n); print n}' 2>/dev/null | sort -u | tr '\n' ' ')
+            COMP_PROC_NAMES=$(printf '%s\n' "$_out" | awk '{print $1}' 2>/dev/null | tr '\n' ',' | sed 's/,$//')
         fi
-        rm -f "$DIR/.proc_thermal.tmp" "$DIR/.proc_all.tmp" 2>/dev/null
     fi
+}
+
+# external.cache：单行 "<epoch> <0|1>"，30 秒内复用（status 热路径）。
+write_external_cache() {
+    local _now=$1 _val=$2 _tmp="$EXTERNAL_CACHE.tmp.$$"
+    if printf '%s %s\n' "$_now" "$_val" > "$_tmp" 2>/dev/null; then
+        mv -f "$_tmp" "$EXTERNAL_CACHE" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
+    else
+        rm -f "$_tmp" 2>/dev/null
+    fi
+}
+
+# 读取 30 秒内的 external.cache；命中返回 0 并设置 PROC_EXTERNAL。
+read_external_cached() {
+    local _now=$1 _ets="" _ev=""
+    [ -f "$EXTERNAL_CACHE" ] || return 1
+    IFS=' ' read -r _ets _ev _ < "$EXTERNAL_CACHE" 2>/dev/null
+    ts_ok "$_ets" || return 1
+    case "$_ev" in 0|1) ;; *) return 1 ;; esac
+    [ "$_now" -ge "$_ets" ] || return 1
+    [ $(( _now - _ets )) -lt 30 ] || return 1
+    PROC_EXTERNAL=$_ev
+    return 0
 }
 
 # 兼容性补充数据。只在明确请求诊断时调用，不进入 status 热循环。
 # 输出只包含可公开的接口与状态，不包含进程命令行/用户数据。
-# 只有确实检测到小米/红米/POCO 时才出现对应厂商标签，其他设备输出通用字段。
 collect_compat_diag() {
-    local _m _l _c _p _s _src _first _is_xiaomi _eco
+    local _m _l _c _p _s _src _first _is_xiaomi _eco _cpu _node _cur _mx _mn _abs
+    local _ty _tv _tg _z _sl_first _cty _ccur _d_now _w_now _ct
     _is_xiaomi=0
     _eco=""
     case "$PROP_BRAND $PROP_MANUFACTURER $DEV_BRAND $DEV_VENDOR $PROP_MODEL $PROP_SOC" in
@@ -755,7 +936,6 @@ collect_compat_diag() {
     echo "=== thermal compatibility diagnostic ==="
     echo "vendor=$DEV_VENDOR brand=$DEV_BRAND manufacturer=$PROP_MANUFACTURER product_brand=$PROP_BRAND product_model=$PROP_MODEL soc=$PROP_SOC$_eco"
     echo "thermal_zone_read: type+temp+governor"
-    _first=1
     for _z in "$SYS"/class/thermal/thermal_zone*; do
         [ -d "$_z" ] || continue
         _ty=""
@@ -780,7 +960,7 @@ collect_compat_diag() {
     echo "external related processes:"
     ps -A -o PID,PPID,ARGS 2>/dev/null | \
         grep -E 'thermal|mi_thermald|perfservice|joyose|msm_performance|mi_schedule|migt' | \
-        grep -Ev 'grep|thermal_ctl.sh|thermal_preflight.sh|thermal_daemon.sh|thermal_watchdog.sh|PID +PPID' | head -40
+        grep -Ev 'grep|thermal_ctl\.sh|thermal_preflight\.sh|thermal_daemon\.sh|thermal_watchdog\.sh|PID +PPID' | head -40
     echo "vendor module parameters:"
     for _m in mi_thermal_interface migt msm_performance mi_schedule; do
         if [ -d "/sys/module/$_m/parameters" ]; then
@@ -821,7 +1001,7 @@ collect_compat_diag() {
         IFS= read -r _abs < "$_node/cpuinfo_max_freq" 2>/dev/null || _abs=$_mx
         is_uint "$_mx" || _mx=0
         is_uint "$_abs" || _abs=0
-        if [ "$_abs" -gt 0 ] && [ "$_mx" -gt 0 ] && [ "$_mx" -lt $(( _abs * 95 / 100 )) ]; then
+        if [ "$_abs" -gt 0 ] && [ "$_mx" -gt 0 ] && [ "$_mx" -lt $(( _abs / 100 * 95 )) ]; then
             echo "cluster=$ci cpu=$_cpu effective_max=$_mx cpuinfo_max=$_abs limited=1"
             _sl_first=0
         fi
@@ -896,8 +1076,198 @@ collect_compat_diag() {
     fi
 }
 
-# 轻量命令：WebUI 轮询 test-status/update-status 时不加载完整配置与硬件发现，
-# 显著减少每次轮询的 shell 启动、sysfs 读取和 getprop 开销。
+# =====================================================================
+# 运行时状态读取
+# =====================================================================
+
+# 30 秒缓存新鲜度：文件首两列是 <epoch> <value...>
+cache_fresh() {
+    local _f=$1 _now=$2 _ts=""
+    [ -f "$_f" ] || return 1
+    IFS=' ' read -r _ts _ < "$_f" 2>/dev/null
+    ts_ok "$_ts" || return 1
+    [ "$_now" -ge "$_ts" ] || return 1
+    [ $(( _now - _ts )) -lt 30 ]
+}
+
+read_algo() {
+    local a=""
+    if [ -f "$ALGO_FILE" ]; then
+        IFS= read -r a < "$ALGO_FILE" 2>/dev/null || :
+    fi
+    case "$a" in
+        pid|legacy) ALGO=$a ;;
+        *) ALGO=pid ;;
+    esac
+}
+
+# 读取标记文件。wall_off 与 boost 互斥：wall_off 时有效 boost 强制 0。
+# 同时把 test_boost 读成 0/1；test_wall 校验数值范围。
+read_markers() {
+    BOOST=0
+    if [ -e "$BOOST_FILE" ] || [ -e "$LEGACY_UNLOCK_FILE" ]; then BOOST=1; fi
+    WALL_OFF=0
+    if [ -e "$WALL_OFF_FILE" ]; then WALL_OFF=1; fi
+    TEST_BOOST=0
+    if [ -e "$TEST_BOOST_FILE" ]; then TEST_BOOST=1; fi
+    TEST_WALL=0
+    if [ -e "$TEST_WALL_FILE" ]; then
+        local _tw=""
+        IFS= read -r _tw < "$TEST_WALL_FILE" 2>/dev/null || :
+        if tw_parse_uint "$_tw"; then
+            _tw=$OUT_NUM
+            if [ "$_tw" -ge "$MIN_WALL" ] && [ "$_tw" -le "$MAX_WALL" ]; then TEST_WALL=$_tw; fi
+        fi
+    fi
+    if [ "$WALL_OFF" = 1 ]; then BOOST=0; fi
+}
+
+target_temp() {
+    if [ "$ALGO" = "pid" ]; then
+        TARGET_C=$(( WALL_C - MARGIN_C ))
+    else
+        TARGET_C=$WALL_C
+    fi
+}
+
+pid_alive() {
+    local p="$1" pat="$2"
+    is_uint "$p" || return 1
+    [ "$p" -gt 1 ] || return 1
+    kill -0 "$p" 2>/dev/null || return 1
+    [ -r "/proc/$p/cmdline" ] || return 1
+    grep -aq -- "$pat" "/proc/$p/cmdline" 2>/dev/null
+}
+
+read_pid() {
+    local pf="$1"
+    OUT_PID=""
+    if [ -f "$pf" ]; then
+        IFS= read -r OUT_PID < "$pf" 2>/dev/null || :
+    fi
+}
+
+test_running() {
+    read_pid "$TEST_PID"
+    pid_alive "$OUT_PID" "thermal_test.sh"
+}
+
+daemon_running() {
+    read_pid "$PIDFILE"
+    pid_alive "$OUT_PID" "thermal_daemon.sh"
+}
+
+# 系统 cpufreq cooling 是否处于激活状态
+cooling_limited() {
+    tw_cpu_cooling_limited
+}
+
+# 读取/刷新 cool 缓存（30s），设置 CUR_COOL
+read_cool_flag() {
+    local _now=$1 _ct
+    if cache_fresh "$COOL_CACHE" "$_now"; then
+        CUR_COOL=""
+        IFS=' ' read -r _ct CUR_COOL _ < "$COOL_CACHE" 2>/dev/null
+        case "$CUR_COOL" in 0|1) ;; *) CUR_COOL=0 ;; esac
+    else
+        CUR_COOL=0
+        cooling_limited && CUR_COOL=1
+        _ctmp="$COOL_CACHE.tmp.$$"
+        if printf '%s %s\n' "$_now" "$CUR_COOL" > "$_ctmp" 2>/dev/null; then
+            mv -f "$_ctmp" "$COOL_CACHE" 2>/dev/null || rm -f "$_ctmp" 2>/dev/null
+        else
+            rm -f "$_ctmp" 2>/dev/null
+        fi
+    fi
+}
+
+# 优先使用守护写下的 CPU 区列表（省掉每次 status 扫描全部热区 type）。
+load_cpu_zones() {
+    local f ok=0
+    CPU_ZONES=""
+    CPU_ZONE_KIND="cpu"
+    if [ -s "$ZONES_FILE" ]; then
+        while IFS= read -r f || [ -n "$f" ]; do
+            [ -n "$f" ] || continue
+            CPU_ZONES="$CPU_ZONES $f"
+            [ -e "$f" ] && ok=1
+        done < "$ZONES_FILE"
+        if [ -s "$ZONE_KIND_FILE" ]; then
+            IFS= read -r CPU_ZONE_KIND < "$ZONE_KIND_FILE" 2>/dev/null || :
+        fi
+    fi
+    if [ "$ok" = 0 ]; then
+        tw_scan_cpu_zones
+    fi
+}
+
+# 关闭温控墙时立刻释放本模块 max 请求；守护在下一轮也会做同样的事。
+release_all_max() {
+    tw_release_all_max
+}
+
+# 统一判定“检测到已有系统限频”（status/components/diagnostics 共用）。
+# - 冷却已激活（$1=1）；
+# - 任一集群：req（state target[]）>0 且 当前 max>0 且 max < min(req, 有效上限)；
+# - 任一集群：req==0 且 max>0 且 abs>0 且 max < abs 的 95%。
+# 有效上限：wall_off/boost/test_boost 时为 CL_MAX，否则 CL_CEIL。
+compute_limit_flag() {
+    local _cool=$1 _i _node _abs _ceil _eff _reqv _req _mx _tgts=""
+    CUR_OVER_REQUEST=0
+    [ "$_cool" = 1 ] && CUR_OVER_REQUEST=1
+    if [ -s "$STATE" ]; then
+        _tgts=$(sed -n 's/.*"target":\[\([^]]*\)\].*/\1/p' "$STATE" 2>/dev/null | head -n 1)
+    fi
+    _i=0
+    while [ "$_i" -lt "$CL_COUNT" ]; do
+        eval "_node=\$CL_NODE_$_i"
+        eval "_abs=\$CL_MAX_$_i"
+        eval "_ceil=\$CL_CEIL_$_i"
+        is_uint "$_abs" || _abs=0
+        is_uint "$_ceil" || _ceil=0
+        _eff=$_ceil
+        if [ "$WALL_OFF" = 1 ] || [ "$BOOST" = 1 ] || [ "$TEST_BOOST" = 1 ]; then _eff=$_abs; fi
+        _req=$(printf '%s' "$_tgts" | cut -d, -f$(( _i + 1 )) 2>/dev/null)
+        is_uint "$_req" || _req=0
+        _mx=""
+        IFS= read -r _mx < "$_node/scaling_max_freq" 2>/dev/null || :
+        is_uint "$_mx" || _mx=0
+        if [ "$_req" -gt 0 ]; then
+            _reqv=$_req
+            if [ "$_eff" -gt 0 ] && [ "$_reqv" -gt "$_eff" ]; then _reqv=$_eff; fi
+            if [ "$_mx" -gt 0 ] && [ "$_mx" -lt "$_reqv" ]; then CUR_OVER_REQUEST=1; fi
+        elif [ "$_mx" -gt 0 ] && [ "$_abs" -gt 0 ] && [ "$_mx" -lt $(( _abs / 100 * 95 )) ]; then
+            CUR_OVER_REQUEST=1
+        fi
+        _i=$(( _i + 1 ))
+    done
+}
+
+# 按 pid 文件 + cmdline 校验停止烤机负载（不再宽 pkill -f）。
+kill_load_pids() {
+    local _lp=""
+    [ -f "$TEST_LOAD" ] || return 0
+    while IFS= read -r _lp || [ -n "$_lp" ]; do
+        case "$_lp" in ''|*[!0-9]*) continue ;; esac
+        if kill -0 "$_lp" 2>/dev/null && grep -aq -- "$LOAD_MARK" "/proc/$_lp/cmdline" 2>/dev/null; then
+            kill "$_lp" 2>/dev/null
+        fi
+    done < "$TEST_LOAD"
+    sleep 0.2
+    while IFS= read -r _lp || [ -n "$_lp" ]; do
+        case "$_lp" in ''|*[!0-9]*) continue ;; esac
+        if kill -0 "$_lp" 2>/dev/null && grep -aq -- "$LOAD_MARK" "/proc/$_lp/cmdline" 2>/dev/null; then
+            kill -9 "$_lp" 2>/dev/null
+        fi
+    done < "$TEST_LOAD"
+    rm -f "$TEST_LOAD" 2>/dev/null
+    return 0
+}
+
+# =====================================================================
+# 轻量快速路径：WebUI 轮询 update-* / test-status 时不加载完整配置与硬件发现
+# =====================================================================
+
 case "$1" in
 update-status)
     version
@@ -918,7 +1288,7 @@ test-status)
     _fast_test_alive=0
     if [ -f "$TEST_PID" ]; then
         _ftp=""
-        IFS= read -r _ftp < "$TEST_PID" 2>/dev/null
+        IFS= read -r _ftp < "$TEST_PID" 2>/dev/null || :
         case "$_ftp" in
             ''|*[!0-9]*) ;;
             *)
@@ -948,112 +1318,6 @@ esac
 read_runtime_attrs
 read_preflight
 refresh_watchdog_state
-# status 每 3 秒轮询一次，外部进程扫描对界面不是必需；只在诊断/组件命令执行。
-case "$1" in
-    status|set|set-*|reset-*|test-*|update-*) ;;
-    *) scan_external_thermal ;;
-esac
-
-# status 轮询热路径：冷却与内核 trip 很少变化，缓存 30 秒，
-# 避免每次 WebUI 刷新都遍历 500+ 个 cooling_device 和全部 CPU 温区 trip。
-cache_fresh() {
-    local _f=$1 _now=$2 _ts=""
-    [ -f "$_f" ] || return 1
-    IFS=' ' read -r _ts _ < "$_f" 2>/dev/null
-    is_uint "$_ts" || return 1
-    [ $(( _now - _ts )) -ge 0 ] && [ $(( _now - _ts )) -lt 30 ]
-}
-
-read_algo() {
-    local a=""
-    if [ -f "$ALGO_FILE" ]; then
-        IFS= read -r a < "$ALGO_FILE" 2>/dev/null
-    fi
-    case "$a" in
-        pid|legacy) ALGO=$a ;;
-        *) ALGO=pid ;;
-    esac
-}
-
-read_markers() {
-    BOOST=0
-    if [ -e "$BOOST_FILE" ] || [ -e "$LEGACY_UNLOCK_FILE" ]; then BOOST=1; fi
-    WALL_OFF=0
-    if [ -e "$WALL_OFF_FILE" ]; then WALL_OFF=1; fi
-    TEST_BOOST=0
-    if [ -e "$TEST_BOOST_FILE" ]; then TEST_BOOST=1; fi
-    TEST_WALL=0
-    if [ -e "$TEST_WALL_FILE" ]; then
-        local _tw=""
-        IFS= read -r _tw < "$TEST_WALL_FILE" 2>/dev/null
-        if is_uint "$_tw"; then
-            norm_num "$_tw"; _tw=$OUT_NUM
-            if [ "$_tw" -ge "$MIN_WALL" ] && [ "$_tw" -le "$MAX_WALL" ]; then TEST_WALL=$_tw; fi
-        fi
-    fi
-}
-
-target_temp() {
-    if [ "$ALGO" = "pid" ]; then
-        TARGET_C=$(( WALL_C - MARGIN_C ))
-    else
-        TARGET_C=$WALL_C
-    fi
-}
-
-pid_alive() {
-    local p="$1" pat="$2"
-    is_uint "$p" || return 1
-    kill -0 "$p" 2>/dev/null || return 1
-    [ -r "/proc/$p/cmdline" ] || return 1
-    grep -aq -- "$pat" "/proc/$p/cmdline" 2>/dev/null
-}
-
-read_pid() {
-    local pf="$1"
-    OUT_PID=""
-    if [ -f "$pf" ]; then
-        IFS= read -r OUT_PID < "$pf" 2>/dev/null
-    fi
-}
-
-test_running() {
-    read_pid "$TEST_PID"
-    pid_alive "$OUT_PID" "thermal_test.sh"
-}
-
-# 系统 cpufreq cooling 是否处于激活状态
-cooling_limited() {
-    # 覆盖 cpufreq-cpu* / cpu-cluster* / thermal-cpufreq-* / mtk-cpufreq-* 等。
-    tw_cpu_cooling_limited
-}
-
-# 优先使用守护写下的 CPU 区列表（省掉每次 status 扫描全部热区 type）。
-load_cpu_zones() {
-    local f ok=0
-    CPU_ZONES=""
-    CPU_ZONE_KIND="cpu"
-    if [ -s "$ZONES_FILE" ]; then
-        while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            CPU_ZONES="$CPU_ZONES $f"
-            [ -e "$f" ] && ok=1
-        done < "$ZONES_FILE"
-        if [ -s "$ZONE_KIND_FILE" ]; then
-            IFS= read -r CPU_ZONE_KIND < "$ZONE_KIND_FILE" 2>/dev/null
-        fi
-    fi
-    if [ "$ok" = 0 ]; then
-        tw_scan_cpu_zones
-    fi
-}
-
-# 关闭温控墙时立刻释放本模块 max 请求；守护在下一轮也会做同样的事。
-release_all_max() {
-    # 覆盖所有 policy / cpuN 节点，避免聚类发现遗漏导致旧上限残留。
-    tw_release_all_max
-}
-
 load_cfg
 read_algo
 read_markers
@@ -1064,25 +1328,17 @@ tw_discover_clusters
 tw_validate_clusters
 tw_load_ceilings "$CEIL_FILE"
 load_cpu_zones
-kernel_trip=0
-KERNEL_TRIP_KIND="none"
-KERNEL_TRIP_ZONE=""
-KERNEL_TRIP_INDEX=""
-if [ "$1" != "status" ]; then
-    if tw_read_kernel_trip_c 2>/dev/null; then
-        kernel_trip=$OUT_TRIP_C
-        KERNEL_TRIP_KIND=$OUT_TRIP_KIND
-        KERNEL_TRIP_ZONE=$OUT_TRIP_ZONE
-        KERNEL_TRIP_INDEX=$OUT_TRIP_INDEX
-    fi
-fi
+
+# =====================================================================
+# 命令分发
+# =====================================================================
 
 case "$1" in
 status)
     now=$(date +%s 2>/dev/null)
-    case "$now" in ''|*[!0-9]*) now=0 ;; esac
+    ts_ok "$now" || now=0
 
-    # 只返回 CPU 温区，避免每次 UI 轮询扫描 80+ 个 GPU/电池/充电热区
+    # CPU 温度区 JSON（只 CPU 区）
     zjson=""
     _valid=0
     if tw_read_cpu_temp; then
@@ -1095,9 +1351,9 @@ status)
     for zf in $CPU_ZONES; do
         zd=${zf%/temp}
         ty=""
-        IFS= read -r ty < "$zd/type" 2>/dev/null
+        IFS= read -r ty < "$zd/type" 2>/dev/null || :
         t=""
-        IFS= read -r t < "$zf" 2>/dev/null
+        IFS= read -r t < "$zf" 2>/dev/null || :
         to_c "$t" || continue
         sanitize "$ty"
         ty=$OUT_STR
@@ -1141,18 +1397,18 @@ status)
     pid_alive "$OUT_PID" "thermal_watchdog.sh" && wd=1
     refresh_watchdog_state
 
-    if cache_fresh "$COOL_CACHE" "$now"; then
-        IFS=' ' read -r _ct cool _ < "$COOL_CACHE" 2>/dev/null
-        is_uint "$cool" || cool=0
-    else
-        cool=0
-        cooling_limited && cool=1
-        printf '%s %s\n' "$now" "$cool" > "$COOL_CACHE.tmp" 2>/dev/null && \
-            mv -f "$COOL_CACHE.tmp" "$COOL_CACHE" 2>/dev/null
+    # external_thermal：30 秒缓存（external.cache），缓存缺失/过期时实时扫描并写回
+    if ! read_external_cached "$now"; then
+        scan_external_thermal
+        write_external_cache "$now" "$PROC_EXTERNAL"
     fi
+
+    read_cool_flag "$now"
+    cool=$CUR_COOL
+
     if cache_fresh "$TRIP_CACHE" "$now"; then
         IFS=' ' read -r _ct kernel_trip KERNEL_TRIP_KIND KERNEL_TRIP_ZONE KERNEL_TRIP_INDEX < "$TRIP_CACHE" 2>/dev/null
-        is_uint "$kernel_trip" || kernel_trip=0
+        tw_is_uint "$kernel_trip" || kernel_trip=0
         [ -n "$KERNEL_TRIP_KIND" ] || KERNEL_TRIP_KIND=none
     else
         kernel_trip=0
@@ -1165,15 +1421,17 @@ status)
             KERNEL_TRIP_ZONE=$OUT_TRIP_ZONE
             KERNEL_TRIP_INDEX=$OUT_TRIP_INDEX
         fi
-        printf '%s %s %s %s %s\n' "$now" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" > "$TRIP_CACHE.tmp" 2>/dev/null && \
-            mv -f "$TRIP_CACHE.tmp" "$TRIP_CACHE" 2>/dev/null
+        _ttmp="$TRIP_CACHE.tmp.$$"
+        if printf '%s %s %s %s %s\n' "$now" "$kernel_trip" "$KERNEL_TRIP_KIND" "$KERNEL_TRIP_ZONE" "$KERNEL_TRIP_INDEX" > "$_ttmp" 2>/dev/null; then
+            mv -f "$_ttmp" "$TRIP_CACHE" 2>/dev/null || rm -f "$_ttmp" 2>/dev/null
+        else
+            rm -f "$_ttmp" 2>/dev/null
+        fi
     fi
 
     cjson=""
     _gov_first=""
     _gov_same=1
-    CUR_OVER_REQUEST=0
-    AFTER_LOOP_REQ=""
     _targets=""
     if [ -s "$STATE" ]; then
         _targets=$(sed -n 's/.*"target":\[\([^]]*\)\].*/\1/p' "$STATE" 2>/dev/null | head -n 1)
@@ -1185,6 +1443,8 @@ status)
         eval "_node=\$CL_NODE_$ci"
         eval "_absmax=\$CL_MAX_$ci"
         eval "_cceil=\$CL_CEIL_$ci"
+        is_uint "$_absmax" || _absmax=0
+        is_uint "$_cceil" || _cceil=0
         _eff=$_cceil
         if [ "$WALL_OFF" = 1 ]; then
             _eff=$_absmax
@@ -1192,10 +1452,10 @@ status)
             _eff=$_absmax
         fi
         s_cur=""; s_max=""; s_min=""; s_gov=""
-        IFS= read -r s_cur < "$_node/scaling_cur_freq" 2>/dev/null
-        IFS= read -r s_max < "$_node/scaling_max_freq" 2>/dev/null
-        IFS= read -r s_min < "$_node/scaling_min_freq" 2>/dev/null
-        IFS= read -r s_gov < "$_node/scaling_governor" 2>/dev/null
+        IFS= read -r s_cur < "$_node/scaling_cur_freq" 2>/dev/null || :
+        IFS= read -r s_max < "$_node/scaling_max_freq" 2>/dev/null || :
+        IFS= read -r s_min < "$_node/scaling_min_freq" 2>/dev/null || :
+        IFS= read -r s_gov < "$_node/scaling_governor" 2>/dev/null || :
         is_uint "$s_cur" || s_cur=0
         is_uint "$s_max" || s_max=0
         is_uint "$s_min" || s_min=0
@@ -1207,20 +1467,14 @@ status)
         fi
         _cpus=$(printf '%s' "$_cpus" | tr ' ' ',')
         if [ "$ci" -gt 0 ]; then cjson="$cjson,"; fi
-        _target_req=0
         _target_req=$(printf '%s' "$_targets" | cut -d, -f$(( ci + 1 )) 2>/dev/null)
         is_uint "$_target_req" || _target_req=0
-        _after_loop_req="$_target_req"
-        if [ "$s_cur" -gt 0 ] && [ "$s_max" -gt 0 ] && [ "$s_cur" -gt $(( s_max * 98 / 100 )) ]; then
-            CUR_OVER_REQUEST=1
-        fi
-        if [ "$s_max" -lt "$_eff" ] && [ "$_target_req" -gt 0 ] && [ "$s_max" -lt "$_target_req" ]; then
-            CUR_OVER_REQUEST=1
-        fi
-        if [ -n "$AFTER_LOOP_REQ" ]; then AFTER_LOOP_REQ="$AFTER_LOOP_REQ $_after_loop_req"; else AFTER_LOOP_REQ=$_after_loop_req; fi
         cjson="$cjson{\"cpu\":$_cpu,\"cpus\":\"$_cpus\",\"cur\":$s_cur,\"max\":$s_max,\"min\":$s_min,\"ceil\":$_eff,\"base_ceil\":$_cceil,\"abs_max\":$_absmax,\"requested\":$_target_req,\"gov\":\"$s_gov\"}"
         ci=$(( ci + 1 ))
     done
+
+    # cpu_limit_detected：与 components/diagnostics 同一判定
+    compute_limit_flag "$cool"
 
     _gov_lock=0
     if [ "$_gov_same" = 1 ] && [ "$_gov_first" = "powersave" ]; then _gov_lock=1; fi
@@ -1248,11 +1502,10 @@ status)
 
 set)
     wall=$2
-    if ! is_uint "$wall"; then
+    if ! tw_parse_uint "$wall"; then
         printf '{"ok":false,"err":"bad_wall","min":%s,"max":%s}\n' "$MIN_WALL" "$MAX_WALL"
         exit 0
     fi
-    norm_num "$wall"
     wall=$OUT_NUM
     if [ "$wall" -lt "$MIN_WALL" ] || [ "$wall" -gt "$MAX_WALL" ]; then
         printf '{"ok":false,"err":"out_of_range","min":%s,"max":%s}\n' "$MIN_WALL" "$MAX_WALL"
@@ -1263,7 +1516,8 @@ set)
     WALL_C=$wall
     RELEASE_C=$rel
     if write_cfg; then
-        printf '{"ok":true,"wall":%s,"release":%s,"target":%s}\n' "$wall" "$rel" "$(( wall - MARGIN_C ))"
+        target_temp
+        printf '{"ok":true,"wall":%s,"release":%s,"target":%s}\n' "$wall" "$rel" "$TARGET_C"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1271,11 +1525,10 @@ set)
 
 set-interval)
     ms=$2
-    if ! is_uint "$ms"; then
+    if ! tw_parse_uint "$ms"; then
         printf '{"ok":false,"err":"bad_interval","min":%s,"max":%s}\n' "$MIN_INTERVAL_MS" "$MAX_INTERVAL_MS"
         exit 0
     fi
-    norm_num "$ms"
     ms=$OUT_NUM
     if [ "$ms" -lt "$MIN_INTERVAL_MS" ] || [ "$ms" -gt "$MAX_INTERVAL_MS" ]; then
         printf '{"ok":false,"err":"out_of_range","min":%s,"max":%s}\n' "$MIN_INTERVAL_MS" "$MAX_INTERVAL_MS"
@@ -1292,11 +1545,10 @@ set-interval)
 
 set-strength)
     st=$2
-    if ! is_uint "$st"; then
+    if ! tw_parse_uint "$st"; then
         printf '{"ok":false,"err":"bad_strength","min":0,"max":100}\n'
         exit 0
     fi
-    norm_num "$st"
     st=$OUT_NUM
     if [ "$st" -gt 100 ]; then
         echo '{"ok":false,"err":"out_of_range","min":0,"max":100}'
@@ -1313,11 +1565,10 @@ set-strength)
 set-pid)
     key=$2
     val=$3
-    if ! is_uint "$val"; then
+    if ! tw_parse_uint "$val"; then
         echo '{"ok":false,"err":"bad_pid_value"}'
         exit 0
     fi
-    norm_num "$val"
     val=$OUT_NUM
     case "$key" in
         target)
@@ -1359,8 +1610,9 @@ set-pid)
             ;;
     esac
     if write_cfg; then
+        target_temp
         printf '{"ok":true,"target":%s,"margin":%s,"kp":%s,"ki":%s,"kd":%s,"strength":%s,"time_ms":%s}\n' \
-            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$KP" "$KI" "$KD" "$STRENGTH" "$TIME_MS"
+            "$TARGET_C" "$MARGIN_C" "$KP" "$KI" "$KD" "$STRENGTH" "$TIME_MS"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1374,8 +1626,9 @@ reset-pid)
     STRENGTH=$DEFAULT_STRENGTH
     TIME_MS=$DEFAULT_TIME_MS
     if write_cfg; then
+        target_temp
         printf '{"ok":true,"target":%s,"margin":%s,"kp":%s,"ki":%s,"kd":%s,"strength":%s,"time_ms":%s}\n' \
-            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C" "$KP" "$KI" "$KD" "$STRENGTH" "$TIME_MS"
+            "$TARGET_C" "$MARGIN_C" "$KP" "$KI" "$KD" "$STRENGTH" "$TIME_MS"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1384,8 +1637,9 @@ reset-pid)
 reset-temps)
     MARGIN_C=$DEFAULT_MARGIN_C
     if write_cfg; then
+        target_temp
         printf '{"ok":true,"target":%s,"margin":%s}\n' \
-            "$(( WALL_C - MARGIN_C ))" "$MARGIN_C"
+            "$TARGET_C" "$MARGIN_C"
     else
         echo '{"ok":false,"err":"write_failed"}'
     fi
@@ -1450,9 +1704,11 @@ set-wall)
                 : > "$DIR/wall_off_user" 2>/dev/null
                 printf 'user\n' > "$DIR/wall_off_reason" 2>/dev/null
                 rm -f "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
+                # D5 互斥：关闭墙同时退出高性能模式（含遗留 unlock 标记）
+                rm -f "$BOOST_FILE" "$LEGACY_UNLOCK_FILE" 2>/dev/null
                 release_all_max
                 wake_daemon
-                echo '{"ok":true,"wall_off":1,"off_reason":"user"}'
+                echo '{"ok":true,"wall_off":1,"off_reason":"user","boost":0}'
             else
                 echo '{"ok":false,"err":"write_failed"}'
             fi
@@ -1467,6 +1723,10 @@ set-boost|set-unlock)
     v=$2
     case "$v" in
         on|1)
+            if [ -e "$WALL_OFF_FILE" ]; then
+                echo '{"ok":false,"err":"wall_off"}'
+                exit 0
+            fi
             if : > "$BOOST_FILE" 2>/dev/null; then
                 rm -f "$LEGACY_UNLOCK_FILE" 2>/dev/null
                 wake_daemon
@@ -1496,19 +1756,19 @@ set-algo)
         pid|legacy) ;;
         *) echo '{"ok":false,"err":"bad_algo"}'; exit 0 ;;
     esac
-    if printf '%s\n' "$a" > "$ALGO_FILE.tmp" 2>/dev/null && \
-       mv -f "$ALGO_FILE.tmp" "$ALGO_FILE" 2>/dev/null; then
+    _tmp="$ALGO_FILE.tmp.$$"
+    if printf '%s\n' "$a" > "$_tmp" 2>/dev/null && \
+       mv -f "$_tmp" "$ALGO_FILE" 2>/dev/null; then
         wake_daemon
         printf '{"ok":true,"algo":"%s"}\n' "$a"
     else
-        rm -f "$ALGO_FILE.tmp" 2>/dev/null
+        rm -f "$_tmp" 2>/dev/null
         echo '{"ok":false,"err":"write_failed"}'
     fi
     ;;
 
 test-start)
-    read_pid "$PIDFILE"
-    if ! pid_alive "$OUT_PID" "thermal_daemon.sh"; then
+    if ! daemon_running; then
         echo '{"ok":false,"err":"daemon_down"}'
         exit 0
     fi
@@ -1524,8 +1784,17 @@ test-start)
         echo '{"ok":false,"err":"no_test_script"}'
         exit 0
     fi
+    # 清旧结果/标记/残留 pid
     rm -f "$TEST_RESULT" "$TEST_RESULT.tmp" "$TEST_STATUS" "$TEST_STATUS.tmp" "$TEST_LOAD" "$TEST_PID" \
           "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
+    # test.log 太大时截断，避免无限增长（正常由 thermal_test.sh 自身也会检查）
+    if [ -f "$TEST_LOG" ]; then
+        _lsz=$(wc -c < "$TEST_LOG" 2>/dev/null)
+        case "$_lsz" in
+            ''|*[!0-9]*) ;;
+            *) [ "$_lsz" -gt 131072 ] && : > "$TEST_LOG" 2>/dev/null ;;
+        esac
+    fi
     if command -v nohup >/dev/null 2>&1; then
         nohup sh "$TEST_SCRIPT" >> "$TEST_LOG" 2>&1 &
     else
@@ -1538,6 +1807,8 @@ test-start)
 
 test-stop)
     was=0
+    _st=""
+    if [ -s "$TEST_STATUS" ]; then _st=$(cat "$TEST_STATUS" 2>/dev/null); fi
     if test_running; then
         was=1
         kill "$OUT_PID" 2>/dev/null
@@ -1549,21 +1820,75 @@ test-stop)
         done
         if test_running; then kill -9 "$OUT_PID" 2>/dev/null; fi
     fi
-    pkill -f "$LOAD_MARK" 2>/dev/null
-    pkill -9 -f "$LOAD_MARK" 2>/dev/null
-    if [ -f "$TEST_LOAD" ]; then
-        while IFS= read -r _lp; do
-            if is_uint "$_lp" && kill -0 "$_lp" 2>/dev/null; then kill -9 "$_lp" 2>/dev/null; fi
-        done < "$TEST_LOAD"
-    fi
-    rm -f "$TEST_LOAD" "$TEST_PID" "$TEST_STATUS" "$TEST_STATUS.tmp" "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
+    kill_load_pids
     if [ "$was" = 1 ] && [ ! -s "$TEST_RESULT" ]; then
         _epoch=$(date +%s 2>/dev/null)
         case "$_epoch" in ''|*[!0-9]*) _epoch=0 ;; esac
-        printf '{"running":false,"ts":%s,"verdict":"cancelled","reason":"用户停止测试","advice":"如需验证请重新开始测试。","wall":%s,"controller":"test_wall","test_mode":"independent","pid_active_during_test":0,"start_c":0,"peak_c":0,"crossed":0,"control_ms":-1,"recover_ms":-1,"recover_after_stop_ms":-1,"stop_ms":-1,"elapsed_ms":0,"daemon":0,"already_min":0,"safety_abort":0,"cores":0}\n' \
-            "$_epoch" "$WALL_C" > "$TEST_RESULT.tmp" 2>/dev/null && \
-            mv -f "$TEST_RESULT.tmp" "$TEST_RESULT" 2>/dev/null
+        # 从 test.status 尽力回收已采到的数据（缺失/非法用默认值）；取消结果与
+        # write_result 保持同一 schema（40 个占位；boost_max/boost_abs/samples 原样保留）。
+        _cw=""; _cow=""; _cpc=""; _cfc=""; _ccr=""; _cms=""; _cpy=""; _cfr=""; _cel=""; _csc=""
+        _cbo=""; _cbr=""; _cgl=""; _cwr=""; _ckr=""; _csm=""; _wrr=""
+        _cmax=""; _csamp=""; _cbmax=""; _cbabs=""; _catt=""; _ctemp=""; _cpcx=""; _cowc=""
+        _cglock=""; _csc2=""
+        if [ -n "$_st" ]; then
+            json_num_field "$_st" wall; _cw=$OUT_JN
+            json_num_field "$_st" original_wall; _cow=$OUT_JN
+            json_num_field "$_st" peak_c; _cpc=$OUT_JN
+            json_num_field "$_st" temp_c; _cfc=$OUT_JN
+            json_num_field "$_st" crossed; _ccr=$OUT_JN
+            json_num_field "$_st" control_ms; _cms=$OUT_JN
+            json_num_field "$_st" recover_ms; _cpy=$OUT_JN
+            json_num_field "$_st" freq_release_ms; _cfr=$OUT_JN
+            json_num_field "$_st" elapsed_ms; _cel=$OUT_JN
+            json_num_field "$_st" sample_count; _csc=$OUT_JN
+            json_num_field "$_st" boost_ok; _cbo=$OUT_JN
+            json_num_field "$_st" governor_locked; _cgl=$OUT_JN
+            json_num_field "$_st" wall_reduced; _cwr=$OUT_JN
+            json_num_field "$_st" kernel_trip_c; _ckr=$OUT_JN
+            json_num_field "$_st" boost_attempts; _catt=$OUT_JN
+            json_num_field "$_st" boost_temp; _ctemp=$OUT_JN
+            json_num_field "$_st" post_control_max_c; _cpcx=$OUT_JN
+            json_num_field "$_st" over_wall_after_control; _cowc=$OUT_JN
+            json_arr_field "$_st" max; _cmax=$OUT_JA
+            json_arr_field "$_st" boost_max; _cbmax=$OUT_JA
+            json_arr_field "$_st" boost_abs; _cbabs=$OUT_JA
+            # samples 是数组的数组且固定在对象末尾：取 "samples":[ 之后到末尾 ]} 之前
+            _csamp=$(printf '%s' "$_st" | sed -n 's/.*"samples":\[\(.*\)\]}[ \t]*$/\1/p' 2>/dev/null)
+            case "$_csamp" in
+                *'"'*|*'}'*|*'{'*) _csamp="" ;;
+            esac
+            extract_json_str "$_st" boost_reason; _cbr=$OUT_JS
+            extract_json_str "$_st" test_mode; _csm=$OUT_JS
+            extract_json_str "$_st" wall_reduced_reason; _wrr=$OUT_JS
+        fi
+        [ -n "$_cw" ] || _cw=$WALL_C
+        [ -n "$_cow" ] || _cow=$_cw
+        [ -n "$_cpc" ] || _cpc=0
+        [ -n "$_cfc" ] || _cfc=0
+        [ -n "$_ccr" ] || _ccr=0
+        [ -n "$_cms" ] || _cms=-1
+        [ -n "$_cpy" ] || _cpy=-1
+        [ -n "$_cfr" ] || _cfr=-1
+        [ -n "$_cel" ] || _cel=0
+        [ -n "$_csc" ] || _csc=0
+        [ -n "$_cbo" ] || _cbo=0
+        [ -n "$_cgl" ] || _cgl=0
+        [ -n "$_cwr" ] || _cwr=0
+        [ -n "$_ckr" ] || _ckr=0
+        [ -n "$_catt" ] || _catt=0
+        [ -n "$_ctemp" ] || _ctemp=0
+        [ -n "$_cpcx" ] || _cpcx=0
+        [ -n "$_cowc" ] || _cowc=0
+        [ -n "$_csm" ] || _csm=independent
+        _dnow=0
+        daemon_running && _dnow=1
+        if [ "$_cwr" = 1 ]; then _cscope="reduced_wall_70"; else _cscope="user_wall"; fi
+        printf '{"running":false,"ts":%s,"verdict":"cancelled","reason":"用户停止测试","advice":"如需验证请重新开始测试。","wall":%s,"original_wall":%s,"controller":"test_wall","start_c":0,"peak_c":%s,"final_c":%s,"crossed":%s,"control_ms":%s,"recover_ms":%s,"freq_release_ms":%s,"recover_after_stop_ms":-1,"stop_ms":-1,"elapsed_ms":%s,"duration_target_ms":%s,"complete":0,"interrupted":1,"sample_count":%s,"daemon":%s,"already_min":0,"safety_abort":0,"cores":0,"boost_ok":%s,"boost_reason":"%s","governor_locked":%s,"test_mode":"%s","pid_active_during_test":0,"boost_attempts":%s,"boost_temp":%s,"boost_max":[%s],"boost_abs":[%s],"wall_reduced":%s,"wall_reduced_reason":"%s","kernel_trip_c":%s,"post_control_max_c":%s,"over_wall_after_control":%s,"verdict_scope":"%s","samples":[%s]}\n' \
+            "$_epoch" "$_cw" "$_cow" "$_cpc" "$_cfc" "$_ccr" "$_cms" "$_cpy" "$_cfr" "$_cel" "$TEST_DURATION_MS" "$_csc" "$_dnow" "$_cbo" "$_cbr" "$_cgl" "$_csm" "$_catt" "$_ctemp" "$_cbmax" "$_cbabs" "$_cwr" "$_wrr" "$_ckr" "$_cpcx" "$_cowc" "$_cscope" "$_csamp" > "$TEST_RESULT.tmp.$$" 2>/dev/null && \
+            mv -f "$TEST_RESULT.tmp.$$" "$TEST_RESULT" 2>/dev/null
+        rm -f "$TEST_RESULT.tmp.$$" 2>/dev/null
     fi
+    rm -f "$TEST_LOAD" "$TEST_PID" "$TEST_STATUS" "$TEST_STATUS.tmp" "$TEST_BOOST_FILE" "$TEST_WALL_FILE" 2>/dev/null
     printf '{"ok":true,"stopped":%s}\n' "$was"
     ;;
 
@@ -1584,7 +1909,12 @@ test-status)
     ;;
 
 components)
+    now=$(date +%s 2>/dev/null)
+    ts_ok "$now" || now=0
+    # components 仍实时扫描外部进程（不读 external.cache）；cool 与 status 共用缓存
     scan_external_thermal
+    read_cool_flag "$now"
+    compute_limit_flag "$CUR_COOL"
     echo "=== 用户态安卓温控墙 v$VER ==="
     echo "wall=$WALL_C release=$RELEASE_C margin=$MARGIN_C target=$TARGET_C strength=$STRENGTH time_ms=$TIME_MS kp=$KP ki=$KI kd=$KD algo=$ALGO boost=$BOOST wall_off=$WALL_OFF interval_ms=$INTERVAL_MS test_boost=$TEST_BOOST test_wall=$TEST_WALL"
     echo "manual_enabled=$([ -e "$MANUAL_FILE" ] && echo 1 || echo 0) preflight_safe=$PREFLIGHT_SAFE preflight_reason=$PREFLIGHT_REASON startup_loop=$WATCHDOG_LOOP daemon_exit=$DAEMON_EXIT_REASON external_thermal=$PROC_EXTERNAL cpu_limit_detected=$CUR_OVER_REQUEST"
@@ -1594,8 +1924,8 @@ components)
     echo "device info attrs: manufacturer=$DEV_MANUFACTURER product_model=$DEV_PRODUCT_MODEL boot_hash=$DEV_BOOT_HASH"
     echo "kernel: version=$KERNEL_VER cmdline=$KERNEL_CMD"
     echo "preflight.json:"
-    if [ -s "$PREFLIGHT_PATH" ]; then
-        head -c 4000 "$PREFLIGHT_PATH" 2>/dev/null
+    if [ -s "$PREFLIGHT_FILE" ]; then
+        head -c 4000 "$PREFLIGHT_FILE" 2>/dev/null
         echo
     else
         echo "(none)"
@@ -1630,8 +1960,10 @@ components)
         eval "_absmax=\$CL_MAX_$ci"
         eval "_amin=\$CL_MIN_$ci"
         eval "_cceil=\$CL_CEIL_$ci"
-        if [ "$WALL_OFF" = 1 ] || [ "$BOOST" = 1 ]; then _eff=$_absmax; else _eff=$_cceil; fi
-        echo "cluster$ci cpu=$_cpu cpus=[$_cpus] abs_max=$_absmax abs_min=$_amin cfg_ceil=$_cceil eff_ceil=$_eff"
+        eval "_avalid=\$CL_ABS_VALID_$ci"
+        # D6：与 status 同一口径（wall_off / boost / test_boost 都用 abs_max）
+        if [ "$WALL_OFF" = 1 ] || [ "$BOOST" = 1 ] || [ "$TEST_BOOST" = 1 ]; then _eff=$_absmax; else _eff=$_cceil; fi
+        echo "cluster$ci cpu=$_cpu cpus=[$_cpus] abs_max=$_absmax abs_valid=$_avalid abs_min=$_amin cfg_ceil=$_cceil eff_ceil=$_eff"
         ci=$(( ci + 1 ))
     done
     echo
@@ -1641,12 +1973,12 @@ components)
         eval "_cpu=\$CL_CPU_$ci"
         eval "_node=\$CL_NODE_$ci"
         gov=""; cur=""; mx=""; mn=""; imax=""; imin=""
-        IFS= read -r gov < "$_node/scaling_governor" 2>/dev/null
-        IFS= read -r cur < "$_node/scaling_cur_freq" 2>/dev/null
-        IFS= read -r mx < "$_node/scaling_max_freq" 2>/dev/null
-        IFS= read -r mn < "$_node/scaling_min_freq" 2>/dev/null
-        IFS= read -r imax < "$_node/cpuinfo_max_freq" 2>/dev/null
-        IFS= read -r imin < "$_node/cpuinfo_min_freq" 2>/dev/null
+        IFS= read -r gov < "$_node/scaling_governor" 2>/dev/null || :
+        IFS= read -r cur < "$_node/scaling_cur_freq" 2>/dev/null || :
+        IFS= read -r mx < "$_node/scaling_max_freq" 2>/dev/null || :
+        IFS= read -r mn < "$_node/scaling_min_freq" 2>/dev/null || :
+        IFS= read -r imax < "$_node/cpuinfo_max_freq" 2>/dev/null || :
+        IFS= read -r imin < "$_node/cpuinfo_min_freq" 2>/dev/null || :
         echo "cpu$_cpu gov=$gov cur=$cur max=$mx min=$mn cpuinfo_max=$imax cpuinfo_min=$imin"
         ci=$(( ci + 1 ))
     done
@@ -1660,9 +1992,9 @@ components)
         ty=""
         cur=""
         mx=""
-        IFS= read -r ty < "$c/type" 2>/dev/null
-        IFS= read -r cur < "$c/cur_state" 2>/dev/null
-        IFS= read -r mx < "$c/max_state" 2>/dev/null
+        IFS= read -r ty < "$c/type" 2>/dev/null || :
+        IFS= read -r cur < "$c/cur_state" 2>/dev/null || :
+        IFS= read -r mx < "$c/max_state" 2>/dev/null || :
         echo "$cn type=$ty cur=${cur:-?}/${mx:-?}"
         case "$ty" in
             cpufreq-cpu*|cpu-cluster*)
@@ -1682,24 +2014,24 @@ components)
     for zf in $CPU_ZONES; do
         zd=${zf%/temp}
         ty=""
-        IFS= read -r ty < "$zd/type" 2>/dev/null
+        IFS= read -r ty < "$zd/type" 2>/dev/null || :
         case " $_seen_types " in *" $ty "*) continue ;; esac
         _seen_types="$_seen_types $ty"
         t=""
-        IFS= read -r t < "$zf" 2>/dev/null
+        IFS= read -r t < "$zf" 2>/dev/null || :
         to_c "$t" && _tstr="${OUT_C}C" || _tstr="?"
         _zpath=${zd##*/thermal_zone}
         _zgov=""
-        IFS= read -r _zgov < "$zd/governor" 2>/dev/null
+        [ -r "$zd/governor" ] && IFS= read -r _zgov < "$zd/governor" 2>/dev/null
         echo "[$ty] zone=$_zpath governor=${_zgov:-unknown} temp=$_tstr"
         for tp in "$zd"/trip_point_*_temp; do
             [ -f "$tp" ] || continue
             _idx=${tp##*trip_point_}
             _idx=${_idx%_temp}
             _val=""
-            IFS= read -r _val < "$tp" 2>/dev/null
+            IFS= read -r _val < "$tp" 2>/dev/null || :
             _tty=""
-            IFS= read -r _tty < "${tp%_temp}_type" 2>/dev/null
+            IFS= read -r _tty < "${tp%_temp}_type" 2>/dev/null || :
             if to_c "$_val"; then
                 echo "  trip$_idx=${OUT_C}C type=${_tty:-?}"
                 tw_lower "$_tty"
@@ -1725,13 +2057,15 @@ components)
     echo
 
     echo "=== thermal related modules ==="
-    while IFS= read -r _l; do
-        case "$_l" in
-            *thermal*|*walt*|*cpufreq*|*msm_performance*)
-                echo "$_l"
-                ;;
-        esac
-    done < /proc/modules
+    if [ -r /proc/modules ]; then
+        while IFS= read -r _l || [ -n "$_l" ]; do
+            case "$_l" in
+                *thermal*|*walt*|*cpufreq*|*msm_performance*)
+                    echo "$_l"
+                    ;;
+            esac
+        done < /proc/modules
+    fi
     echo
 
     echo "=== related processes ==="
@@ -1745,8 +2079,8 @@ components)
         [ -d "$c" ] || continue
         _cty=""
         _ccur=""
-        IFS= read -r _cty < "$c/type" 2>/dev/null
-        IFS= read -r _ccur < "$c/cur_state" 2>/dev/null
+        IFS= read -r _cty < "$c/type" 2>/dev/null || :
+        IFS= read -r _ccur < "$c/cur_state" 2>/dev/null || :
         case "$_cty" in
             *cpu*|*cluster*|*thermal-pause*|*hotplug*)
                 echo "active-check $(basename "$c") type=$_cty state=${_ccur:-?}"
@@ -1823,11 +2157,21 @@ update-download)
     ;;
 
 diagnostics)
+    # 运行期实时预检：刷新 preflight-live.json，并让 fix guidance 用真实 reason/detail
+    run_preflight_now
     echo "=== diagnostic single report v$VER ==="
+    scan_external_thermal
+    read_cool_flag "$(date +%s 2>/dev/null)"
+    compute_limit_flag "$CUR_COOL"
     collect_compat_diag
-    if [ -s "$PREFLIGHT_PATH" ]; then
+    if [ -s "$PREFLIGHT_FILE" ]; then
         echo "### preflight ###"
-        head -c 4000 "$PREFLIGHT_PATH" 2>/dev/null
+        head -c 4000 "$PREFLIGHT_FILE" 2>/dev/null
+        echo
+    fi
+    if [ -s "$PREFLIGHT_LIVE_FILE" ]; then
+        echo "### preflight live ###"
+        head -c 4000 "$PREFLIGHT_LIVE_FILE" 2>/dev/null
         echo
     fi
     echo "### status ###"
@@ -1838,9 +2182,13 @@ diagnostics)
     sh "$0" log 2>/dev/null
     echo "### fix guidance ###"
     if [ "$PREFLIGHT_SAFE" = 0 ]; then
-        _pr="$PREFLIGHT_CURRENT_REASON"
+        _pr=$PREFLIGHT_CURRENT_REASON
         [ -z "$_pr" ] && _pr=$PREFLIGHT_REASON
-        echo "preflight safe=0 reason=$_pr detail=${PREFLIGHT_CURRENT_DETAIL:-see preflight.json}; inspect preflight.json zones/clusters/cooling and fix discovery before auto-enable."
+        _pd=$PREFLIGHT_CURRENT_DETAIL
+        if [ -z "$_pd" ]; then
+            _pd=${PREFLIGHT_DETAIL:-see preflight.json}
+        fi
+        echo "preflight safe=0 reason=${_pr:-unknown} detail=$_pd; inspect preflight.json zones/clusters/cooling and fix discovery before auto-enable."
     fi
     if [ -e "$MANUAL_FILE" ]; then echo "manual_enabled=1 marker present; user confirmed safety mode."; fi
     if [ "$WATCHDOG_LOOP" = 1 ]; then echo "startup_loop=1 marker present; keep module wall_off and review daemon_recent.log/daemon.log before restart."; fi
@@ -1851,7 +2199,7 @@ diagnostics)
 log)
     scan_external_thermal
     echo "=== preflight.json ==="
-    if [ -s "$PREFLIGHT_PATH" ]; then cat "$PREFLIGHT_PATH" 2>/dev/null; else echo "(none)"; fi
+    if [ -s "$PREFLIGHT_FILE" ]; then cat "$PREFLIGHT_FILE" 2>/dev/null; else echo "(none)"; fi
     echo
     echo "=== daemon.log (last 60) ==="
     if [ -s "$LOG" ]; then

@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# userspace thermal wall watchdog v0.6.4-alpha
+# userspace thermal wall watchdog v0.7.0-alpha
 # 看护 thermal_daemon.sh：守护退出/被杀后自动重启。
 
 PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin:$PATH
@@ -15,6 +15,7 @@ SYS=${TW_SYS:-/sys}
 [ -f "$DIR/thermal_lib.sh" ] && . "$DIR/thermal_lib.sh"
 PIDFILE="$DIR/daemon.pid"
 WDPID="$DIR/watchdog.pid"
+LOCKFILE="$DIR/.watchdog.lock"
 STOP="$DIR/stop"
 LOG="$DIR/daemon.log"
 PREFLIGHT="$DIR/thermal_preflight.sh"
@@ -73,7 +74,7 @@ preflight_fallback() {
     [ -n "$CPU_ZONES" ] || return 1
     _zones=$(printf '%s' "$CPU_ZONES" | wc -w)
     _kind=${CPU_ZONE_KIND:-none}
-    printf '{"version":"0.6.4-alpha","safe":1,"reason":"ok_fallback","reason_detail":"full_preflight_failed","profile":"fallback_%s","profile_known":1,"cluster_count":%s,"zone_count":%s,"zone_kind":"%s","active_unknown_limiter":0,"unknown_zone_count":0,"unknown_zone_names":"","unexpected_zones":"","unexpected_cooling":"","unexpected_limiters":"","warnings":"full_preflight_failed; minimal_fallback","external_thermal":0,"external_names":"","active_cpu_cooling":"","existing_limit_detail":"","existing_limit_detail2":"","clusters":[],"zones":[],"cooling":[]}\n'         "$OUT_FAMILY" "$CL_COUNT" "$_zones" "$_kind"
+    printf '{"version":"0.7.0-alpha","safe":1,"reason":"ok_fallback","reason_detail":"full_preflight_failed","profile":"fallback_%s","profile_known":1,"cluster_count":%s,"zone_count":%s,"zone_kind":"%s","active_unknown_limiter":0,"unknown_zone_count":0,"unknown_zone_names":"","unexpected_zones":"","unexpected_cooling":"","unexpected_limiters":"","warnings":"full_preflight_failed; minimal_fallback","external_thermal":0,"external_names":"","active_cpu_cooling":"","existing_limit_detail":"","existing_limit_detail2":"","clusters":[],"zones":[],"cooling":[]}\n'         "$OUT_FAMILY" "$CL_COUNT" "$_zones" "$_kind"
     return 0
 }
 
@@ -105,7 +106,7 @@ run_preflight() {
         if [ -n "$out" ]; then
             log_now "full preflight failed; minimal fallback accepted (rc=$_rc)"
         else
-            out='{"version":"0.6.4-alpha","safe":0,"reason":"preflight_failed"}'
+            out='{"version":"0.7.0-alpha","safe":0,"reason":"preflight_failed"}'
             log_now "preflight failed rc=$_rc; see preflight.stderr"
         fi
     fi
@@ -120,8 +121,12 @@ run_preflight() {
 }
 
 cleanup() {
-    local p=""
-    rm -f "$WDPID" 2>/dev/null
+    local p="" _cur=""
+    if [ -f "$WDPID" ]; then
+        IFS= read -r _cur < "$WDPID" 2>/dev/null
+        # 只删除自己写的 pidfile，避免误删并发启动的新看门狗。
+        if [ "$_cur" = "$$" ]; then rm -f "$WDPID" 2>/dev/null; fi
+    fi
     rm -f "$DIR/test_boost" "$DIR/test_wall" 2>/dev/null
     if [ -f "$PIDFILE" ]; then
         IFS= read -r p < "$PIDFILE" 2>/dev/null
@@ -131,7 +136,40 @@ cleanup() {
             daemon_alive "$p" && kill -9 "$p" 2>/dev/null
         fi
     fi
-    rm -f "$PIDFILE" 2>/dev/null
+    _cur=""
+    if [ -f "$PIDFILE" ]; then
+        IFS= read -r _cur < "$PIDFILE" 2>/dev/null
+        # 只在新 daemon 没有接管 pidfile 时才删除。
+        if [ "$_cur" = "$p" ]; then rm -f "$PIDFILE" 2>/dev/null; fi
+    fi
+    _cur=""
+    if [ -f "$LOCKFILE" ]; then
+        IFS= read -r _cur < "$LOCKFILE" 2>/dev/null
+        if [ "$_cur" = "$$" ]; then rm -f "$LOCKFILE" 2>/dev/null; fi
+    fi
+}
+
+claim_lock() {
+    local _lk=$1 _pat=$2 _old _cur _try=0
+    while [ "$_try" -lt 5 ]; do
+        if [ -f "$_lk" ]; then
+            _old=""
+            IFS= read -r _old < "$_lk" 2>/dev/null
+            if is_uint "$_old" && [ "$_old" != "$$" ] && kill -0 "$_old" 2>/dev/null && \
+               grep -aq -- "$_pat" "/proc/$_old/cmdline" 2>/dev/null; then
+                return 1
+            fi
+            rm -f "$_lk" 2>/dev/null
+        fi
+        if ( set -C; printf '%s\n' "$$" > "$_lk" ) 2>/dev/null; then
+            _cur=""
+            IFS= read -r _cur < "$_lk" 2>/dev/null
+            [ "$_cur" = "$$" ] && return 0
+        fi
+        _try=$(( _try + 1 ))
+        sleep 0.1
+    done
+    return 1
 }
 
 mkdir -p "$DIR" 2>/dev/null
@@ -147,11 +185,16 @@ if [ -f "$WDPID" ]; then
     fi
 fi
 
+if ! claim_lock "$LOCKFILE" "thermal_watchdog.sh"; then
+    log_now "another watchdog is running (lock), exit"
+    exit 0
+fi
+
 trap 'cleanup' EXIT
 trap 'exit 0' TERM INT HUP
 
 echo $$ > "$WDPID" 2>/dev/null
-log_now "watchdog started (v0.6.4-alpha) pid=$$"
+log_now "watchdog started (v0.7.0-alpha) pid=$$"
 
 # 预检只读 sysfs。未知温区/未知 cooling/已有外部限频时，先放一个墙关闭
 # 标记，让守护仍可启动做诊断，但不会在开机阶段写频率；用户可在 WebUI
@@ -229,7 +272,7 @@ while [ ! -f "$STOP" ]; do
         _cut=$(( _now - 1800 ))
         : > "$RECENT_FILE.tmp" 2>/dev/null
         if [ -f "$RECENT_FILE" ]; then
-            while IFS= read -r _rt; do
+            while IFS= read -r _rt || [ -n "$_rt" ]; do
                 case "$_rt" in ''|*[!0-9]*) continue ;; esac
                 [ "$_rt" -ge "$_cut" ] && printf '%s\n' "$_rt" >> "$RECENT_FILE.tmp" 2>/dev/null
             done < "$RECENT_FILE"
