@@ -37,7 +37,7 @@ License: GPL-3.0 (see `LICENSE`)
 ## Burn-in self-test
 
 - Requires the daemon, an enabled wall, and usable clusters/zones. It runs a fixed 15-second full-load window and can be stopped manually; temperature never stops the load automatically.
-- PID is not used during the test, and target temperature, full-frequency threshold, and algorithm are not read: it simply applies min over the test wall and releases below it. If three ramp checks fail while temperature is below the test wall, the test wall temporarily drops to 70°C.
+- PID is not used during the test, and target temperature, full-frequency threshold, and algorithm are not read: it simply applies min over the test wall and releases below it. If the ramp check (budget covers one daemon query interval, at least 1.5s; requires effective max strictly above 90% of hardware maximum) fails while temperature is below the test wall, the test wall temporarily drops to 70°C.
 - If every governor is `powersave`, it reports a governor lock and does not lower the test wall. Results are `pass`, `warn`, `fail`, `inconclusive`, `incomplete`, or `error`/`cancelled`.
 - Results go to `test.json` and live state to `test.status`, including samples, test wall, frequency, and interruption fields, marked `controller=test_wall`, `test_mode=independent`, `pid_active_during_test=0`.
 
@@ -51,6 +51,7 @@ License: GPL-3.0 (see `LICENSE`)
 - CPU zones, thermal components/parameters, and diagnostic data expand on demand. Diagnostics include preflight, state, CPU trips, cooling, cpufreq, properties, load, and recent daemon logs.
 - Diagnostic headings follow the detected device family. Light/dark theme is in the top right; the page refreshes state every 5 seconds to reduce polling overhead.
 - The Update card checks the latest GitHub Release and can download the module zip to `/sdcard/Download`; install it from the KernelSU/SukiSU modules page and reboot.
+- SukiSU Nova native update: `module.prop` carries `updateJson` pointing at `update.json` on the repository `main` branch (`version`, `versionCode`, `zipUrl`, `changelog`). The SukiSU Nova modules page compares the remote `versionCode` with the installed one, offers an update, and downloads/installs the new zip directly without opening the WebUI.
 
 ## System limits and conflicts
 
@@ -77,7 +78,8 @@ License: GPL-3.0 (see `LICENSE`)
 | `test.json`, `test.status` | Current or previous burn-in results and samples |
 | `preflight.json` | Read-only boot preflight snapshot; `preflight-live.json` is for runtime viewing |
 | `wall_manual`, `daemon_recent.log`, `startup_loop` | Manual confirmation, boot history, and protection marker |
-| `update.json`, `update.info`, `update.zip` | Last update-check result, pending update info, and downloaded module zip |
+| `update_check.json`, `update.info`, `update.zip` | WebUI update-check cache, pending update info, and downloaded module zip |
+| `update.json`, `CHANGELOG.md` | Update manifest and changelog at the repository root; `updateJson` in `module.prop` points to `update.json` on main |
 
 ## Compatibility
 
@@ -88,6 +90,12 @@ Known Xiaomi/Redmi/POCO physical zones and cooling components pass preflight; kn
 ## GitHub
 
 https://github.com/humanquark/Userspace_Android_Thermal_Wall
+
+### Release and update manifest
+
+- On release, bump `version`/`versionCode` in `module.prop`, and write the same `version`/`versionCode`, the release asset URL in `zipUrl`, and `CHANGELOG.md` URL in `changelog` to `update.json`.
+- Tag `vX.Y.Z-alpha` and create a prerelease; the asset name must match the file name in `zipUrl` (`userspace_cpu_thermal_wall-X.Y.Z-alpha.zip`).
+- `updateJson` in `module.prop` always points to `update.json` on `main`. Existing installs see the higher `versionCode` when the manager checks and are offered the update. `updateJson` is a repository-root release manifest, not a file shipped inside the module zip.
 
 ## Uninstall
 

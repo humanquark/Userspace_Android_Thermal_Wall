@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 用户态安卓温控墙 ctl v0.6.3-alpha — WebUI 调用的查询/设置脚本
+# 用户态安卓温控墙 ctl v0.6.4-alpha — WebUI 调用的查询/设置脚本
 # 用法:
 #   status | set <wall> | set-algo <pid|legacy> | set-boost <on|off>
 #   set-interval <ms> | set-pid <target|kp|ki|kd|strength|time> <value>
@@ -50,7 +50,7 @@ MANUAL_FILE="$DIR/wall_manual"
 RECENT_FILE="$DIR/daemon_recent.log"
 LOOP_FILE="$DIR/startup_loop"
 DAEMON_EXIT_FILE="$DIR/daemon_exit"
-UPDATE_FILE="$DIR/update.json"
+UPDATE_FILE="$DIR/update_check.json"
 UPDATE_INFO_FILE="$DIR/update.info"
 UPDATE_ZIP="$DIR/update.zip"
 UPDATE_ZIP_URL="${UPDATE_ZIP}.url"

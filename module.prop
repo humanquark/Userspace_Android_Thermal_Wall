@@ -1,6 +1,7 @@
 id=thermal_wall_95
 name=用户态安卓温控墙 Userspace_Android_Thermal_Wall
-version=0.6.3-alpha
-versionCode=67
+version=0.6.4-alpha
+versionCode=68
 author=Deepseek V4.1Flash, humanquark
-description=用户态安卓温控墙 + KernelSU WebUI。支持 OnePlus/OPPO/realme 骁龙平台，并适配 Redmi Note 12 Turbo（SM7475）及红米系已知温区；越墙立即压到底并带回差释放的 PI + 斜率阻尼控制；常规每集群上限为硬件 90%，高性能模式抬到硬件 100%；独立烤机自检只按测试墙判定；目标温度与 PID 参数统一在一个高级设置入口；自动修复被外部锁死的 powersave governor；预检失败回退与写入退避；固定 15 秒烤机（可中断保留结果）；看门狗、亮暗主题与可复制诊断；WebUI 可检查更新并下载新版模块包。
+description=用户态安卓温控墙 + KernelSU WebUI。支持 OnePlus/OPPO/realme 骁龙平台，并适配 Redmi Note 12 Turbo（SM7475）及红米系已知温区；越墙立即压到底并带回差释放的 PI + 斜率阻尼控制；常规每集群上限为硬件 90%，高性能模式抬到硬件 100%；独立烤机自检只按测试墙判定；目标温度与 PID 参数统一在一个高级设置入口；自动修复被外部锁死的 powersave governor；预检失败回退与写入退避；固定 15 秒烤机（可中断保留结果）；看门狗、亮暗主题与可复制诊断；WebUI 可检查更新并下载新版模块包；SukiSU Nova 模块页可通过 updateJson 原生检测并安装更新。
+updateJson=https://raw.githubusercontent.com/humanquark/Userspace_Android_Thermal_Wall/main/update.json

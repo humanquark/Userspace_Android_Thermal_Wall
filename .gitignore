@@ -30,7 +30,7 @@ daemon_recent.log
 daemon_exit
 test_load.pid
 test.log
-update.json
+update_check.json
 update.info
 update.zip
 update.zip.part

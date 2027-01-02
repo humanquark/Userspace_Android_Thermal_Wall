@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# thermal_test.sh v0.6.3-alpha — 内置固定 15 秒烤机自检（独立测试墙，不调用 PID）
+# thermal_test.sh v0.6.4-alpha — 内置固定 15 秒烤机自检（独立测试墙，不调用 PID）
 #
 # 由 WebUI 的 test-start 在后台启动。
 # 固定满载观察 15 秒，期间持续采样温度/主频/有效上限：
@@ -39,8 +39,10 @@ TEST_MODE="independent"
 SAMPLE_SLEEP=0.1
 SAMPLE_EVERY_MS=200
 TEST_MS=15000
-BOOST_ATTEMPTS=3
+BOOST_ATTEMPTS=20
 BOOST_STEP_SLEEP=0.2
+BOOST_BUDGET_TAIL_MS=500
+BOOST_BUDGET_MIN_MS=1500
 BOOST_LOW_PCT=90
 MAX_SAMPLES=240
 STATUS_EVERY_MS=500
@@ -142,17 +144,21 @@ ms_diff() {
 }
 
 read_cfg() {
-    # 独立测试墙模式：只读取墙值，不读取 PID 目标、满频或算法参数。
-    local w=95 k v
+    # 独立测试墙模式：只读取墙值与守护查询间隔，不读取 PID 目标、满频或算法参数。
+    local w=95 ims=1000 k v
     if [ -f "$CFG" ]; then
         while IFS='=' read -r k v; do
             case "$k" in
                 WALL_C) if is_uint "$v"; then norm_num "$v"; w=$OUT_NUM; fi ;;
+                INTERVAL_MS) if is_uint "$v"; then norm_num "$v"; ims=$OUT_NUM; fi ;;
             esac
         done < "$CFG"
     fi
     [ "$w" -lt 70 ] && w=70
     [ "$w" -gt 105 ] && w=105
+    [ "$ims" -lt 50 ] && ims=50
+    [ "$ims" -gt 2000 ] && ims=2000
+    BOOST_INTERVAL_MS=$ims
     ORIGINAL_WALL_C=$w
     WALL_C=$w
 }
@@ -225,7 +231,7 @@ boost_effective() {
         is_uint "$mx" || return 1
         is_uint "$abs" || return 1
         [ "$abs" -gt 0 ] || return 1
-        [ $(( mx * 100 )) -ge $(( abs * BOOST_LOW_PCT )) ] || return 1
+        [ $(( mx * 100 )) -gt $(( abs * BOOST_LOW_PCT )) ] || return 1
         i=$(( i + 1 ))
     done
     return 0
@@ -388,7 +394,9 @@ fi
 DAEMON_OK=1
 
 # ------------------------------------------------------------
-# 自动提速检查：3 次采样，避免一次瞬时读数把模块判成系统锁频。
+# 自动提速检查：总预算覆盖至少一个查询间隔（下限 1.5s），避免守护还在
+# 上一轮 base_sleep 分片里就把慢响应误判成系统锁频；采样间隔 200ms 用于
+# 过滤单次瞬时读数。阈值要求 >90%，避免常规 90% 上限被当成提速生效。
 # ------------------------------------------------------------
 BOOST_CHECKED=1
 printf 'independent\n' > "$TEST_BOOST_FILE" 2>/dev/null
@@ -396,6 +404,10 @@ printf 'independent\n' > "$TEST_BOOST_FILE" 2>/dev/null
 PHASE="preparing"
 ELAPSED_MS=0
 write_status
+BOOST_BUDGET_MS=$(( BOOST_INTERVAL_MS + BOOST_BUDGET_TAIL_MS ))
+[ "$BOOST_BUDGET_MS" -lt "$BOOST_BUDGET_MIN_MS" ] && BOOST_BUDGET_MS=$BOOST_BUDGET_MIN_MS
+uptime_ms
+_BOOST_START_MS=$OUT_MS
 _attempt=0
 while [ "$_attempt" -lt "$BOOST_ATTEMPTS" ]; do
     sleep "$BOOST_STEP_SLEEP"
@@ -415,11 +427,15 @@ while [ "$_attempt" -lt "$BOOST_ATTEMPTS" ]; do
         PRE_INTERRUPT=1
         break
     fi
+    uptime_ms
+    now=$OUT_MS
+    ms_diff "$now" "$_BOOST_START_MS"
+    [ "$OUT_D" -ge "$BOOST_BUDGET_MS" ] && break
 done
 if [ "$INTERRUPTED" = 1 ]; then PRE_INTERRUPT=1; fi
 if all_powersave; then GOVERNOR_LOCKED=1; fi
 if [ "$BOOST_OK" = 1 ]; then
-    echo "test boost check: effective max reaches >=${BOOST_LOW_PCT}% for all clusters" >> "$LOG"
+    echo "test boost check: effective max reaches >${BOOST_LOW_PCT}% for all clusters" >> "$LOG"
 else
     read_temp_max
     T_MC=$OUT_TMC
@@ -598,7 +614,7 @@ fi
 
 # 结束：清理负载并按情况生成诊断
 stop_load
-daemon_alive && DAEMON_OK=1
+if daemon_alive; then DAEMON_OK=1; else DAEMON_OK=0; fi
 
 if [ "$READ_FAIL" = 1 ]; then
     VERDICT="error"

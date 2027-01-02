@@ -39,7 +39,7 @@
 ## 烤机自检
 
 - 需守护运行、温控墙开启并存在可用集群/温度区；固定满载观察 15 秒，可随时停止，不因温度自动停载。
-- 测试期间不调用 PID，也不读取目标温度、满频温度或算法：只按测试墙执行越墙压到 min、墙下释放。三次提速采样失败且温度低于测试墙时，测试墙临时降到 70℃。
+- 测试期间不调用 PID，也不读取目标温度、满频温度或算法：只按测试墙执行越墙压到 min、墙下释放。提速检查（预算覆盖一个守护查询间隔，至少 1.5 秒；要求有效上限严格高于硬件 90%）失败且温度低于测试墙时，测试墙临时降到 70℃。
 - 全部 governor 为 `powersave` 时标记 governor 锁死，不降测试墙；结果区分 `pass`、`warn`、`fail`、`inconclusive`、`incomplete` 和 `error/cancelled`。
 - 结果写入 `test.json`，实时状态写入 `test.status`，包含采样序列、测试墙、频率和中断字段，并标明 `controller=test_wall`、`test_mode=independent`、`pid_active_during_test=0`。
 
@@ -53,6 +53,7 @@
 - “CPU 温区”“温控组件与参数”“诊断数据”可展开；诊断包含预检、状态、CPU trips、cooling、cpufreq、属性、负载和最近守护日志。
 - 诊断标题按检测到的设备族显示；右上角切换亮/暗主题；页面状态每 5 秒刷新，降低轮询开销。
 - “模块更新”卡片可检查 GitHub Release 最新版本；发现更高版本时可下载模块包到 `/sdcard/Download`，下载后需在 KernelSU/SukiSU 模块页手动安装并重启。
+- SukiSU Nova 管理器原生更新：模块 `module.prop` 带 `updateJson`，指向仓库 `main` 分支的 `update.json`（`version`、`versionCode`、`zipUrl`、`changelog`）。SukiSU Nova 的模块页会按远端 `versionCode` 大于已装版本提示更新，直接下载并安装新包，无需打开 WebUI。
 
 ## 系统限制与冲突
 
@@ -80,7 +81,8 @@
 | `test.json`、`test.status` | 当前或上次烤机结果与采样 |
 | `preflight.json` | 开机只读预检快照；`preflight-live.json` 为运行期查看 |
 | `wall_manual`、`daemon_recent.log`、`startup_loop` | 手动确认、启动记录和保护标记 |
-| `update.json`、`update.info`、`update.zip` | 上次更新检查结果、待安装更新信息与下载的模块包 |
+| `update_check.json`、`update.info`、`update.zip` | WebUI 更新检查缓存、待安装更新信息与下载的模块包 |
+| `update.json`、`CHANGELOG.md` | 仓库根目录的更新清单与变更日志；`module.prop` 的 `updateJson` 指向 main 上的 `update.json` |
 
 ## 兼容性
 
@@ -91,6 +93,12 @@
 ## GitHub
 
 https://github.com/humanquark/Userspace_Android_Thermal_Wall
+
+### 发布与更新清单
+
+- 发版时同步改 `module.prop` 的 `version`/`versionCode`，并在 `update.json` 写入相同的 `version`/`versionCode`、指向附件 zip 的 `zipUrl` 和 `CHANGELOG.md` 的 `changelog`。
+- 打 `vX.Y.Z-alpha` 标签并创建预发布 Release，附件名与 `zipUrl` 中的文件名一致（`userspace_cpu_thermal_wall-X.Y.Z-alpha.zip`）。
+- `module.prop` 的 `updateJson` 固定指向 `main` 分支的 `update.json`；旧版安装会在管理器检查时看到新 `versionCode` 并提示更新。`updateJson` 不是随包文件，而是仓库根目录的发布清单。
 
 ## 卸载
 
