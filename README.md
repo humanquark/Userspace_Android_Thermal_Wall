@@ -98,7 +98,8 @@ https://github.com/humanquark/Userspace_Android_Thermal_Wall
 
 - 发版时同步改 `module.prop` 的 `version`/`versionCode`，并在 `update.json` 写入相同的 `version`/`versionCode`、指向附件 zip 的 `zipUrl` 和 `CHANGELOG.md` 的 `changelog`。
 - 打 `vX.Y.Z-alpha` 标签并创建预发布 Release，附件名与 `zipUrl` 中的文件名一致（`userspace_cpu_thermal_wall-X.Y.Z-alpha.zip`）。
-- `module.prop` 的 `updateJson` 固定指向 `main` 分支的 `update.json`；旧版安装会在管理器检查时看到新 `versionCode` 并提示更新。`updateJson` 不是随包文件，而是仓库根目录的发布清单。
+- `module.prop` 的 `updateJson` 固定指向 `main` 分支的 `update.json`；已安装 0.6.4 及之后版本的用户，管理器检查时会看到新 `versionCode` 并提示更新。0.6.3 及更早的安装没有 `updateJson`，需手动安装一次 0.6.4 之后才会走上原生更新。`updateJson` 不是随包文件，而是仓库根目录的发布清单。
+- SukiSU Nova 通过管理器安装更新包时会重装模块目录，模块运行时的 `config`、`ceilings` 等设置会被清空；更新前如需保留，请先备份。`module.prop`、`update.json` 与 Release 附件三者版本必须一致，否则管理器不会提示或会下载到不符的包。
 
 ## 卸载
 

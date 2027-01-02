@@ -219,7 +219,7 @@ read_cluster_snapshot() {
     return 0
 }
 
-# 检查测试提速是否真正生效：所有集群有效 max 至少达到硬件最高值的 90%。
+# 检查测试提速是否真正生效：所有集群有效 max 必须严格高于硬件最高值的 90%。
 boost_effective() {
     local i node mx abs
     i=0

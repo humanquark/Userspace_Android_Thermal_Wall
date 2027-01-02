@@ -95,7 +95,8 @@ https://github.com/humanquark/Userspace_Android_Thermal_Wall
 
 - On release, bump `version`/`versionCode` in `module.prop`, and write the same `version`/`versionCode`, the release asset URL in `zipUrl`, and `CHANGELOG.md` URL in `changelog` to `update.json`.
 - Tag `vX.Y.Z-alpha` and create a prerelease; the asset name must match the file name in `zipUrl` (`userspace_cpu_thermal_wall-X.Y.Z-alpha.zip`).
-- `updateJson` in `module.prop` always points to `update.json` on `main`. Existing installs see the higher `versionCode` when the manager checks and are offered the update. `updateJson` is a repository-root release manifest, not a file shipped inside the module zip.
+- `updateJson` in `module.prop` always points to `update.json` on `main`. Installs of 0.6.4 or later see the higher `versionCode` on the next manager check and are offered the update; 0.6.3 and earlier have no `updateJson`, so one manual install of 0.6.4 is needed before native updates work. `updateJson` is a repository-root release manifest, not a file shipped inside the module zip.
+- When SukiSU Nova installs an update, the module directory is reinstalled and runtime settings such as `config` and `ceilings` are cleared; back them up first if you need them. Keep `module.prop`, `update.json`, and the release asset versions in sync, or the manager will not offer (or will fetch the wrong) package.
 
 ## Uninstall
 
